@@ -92,6 +92,21 @@
     .progress-bar { height: 100%; width: 0; background: var(--accent); border-radius: 5px; transition: width 0.4s; }
     .progress-label { display: flex; justify-content: space-between; margin: 6px 0 14px; font-size: 13px; color: var(--text-2); }
     .progress-label b { color: var(--text); }
+    .prog { display: block; width: 100%; border: none; background: none; padding: 0; text-align: left; font: inherit; color: inherit; }
+    .prog-more { color: var(--accent-dark); font-weight: 600; }
+
+    /* THÙNG CHƯA LÊN KỆ */
+    .miss-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+    .miss-title { font-size: 20px; font-weight: 700; }
+    .miss-sub { margin-top: 2px; font-size: 13px; color: var(--text-2); }
+    .copy-btn {
+      flex-shrink: 0; height: 42px; padding: 0 12px; border-radius: 10px; border: 1.5px solid var(--line-strong);
+      background: var(--surface); font-size: 14px; font-weight: 600; color: var(--accent-dark);
+    }
+    .grp-head { display: flex; justify-content: space-between; margin: 14px 2px 6px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+    .grp-head.warn { color: var(--warn); }
+    .pill-warn { background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn); }
+    .all-done { margin-top: 24px; padding: 24px 12px; text-align: center; font-size: 16px; font-weight: 600; color: var(--ok); background: var(--ok-bg); border-radius: 12px; }
 
     .eyebrow { display: block; font-size: 14px; font-weight: 600; color: var(--text-2); margin: 0 0 8px; }
 
@@ -317,8 +332,11 @@
       <button class="icon-btn" onclick="openMenu()" aria-label="Menu">☰</button>
     </header>
 
-    <div class="progress"><div class="progress-bar" id="progBar"></div></div>
-    <div class="progress-label"><span id="progText">—</span><span id="progPct"></span></div>
+    <!-- Chạm vào tiến độ để xem thùng chưa lên kệ -->
+    <button class="prog" onclick="openMissing(true)" aria-label="Xem thùng chưa lên kệ">
+      <div class="progress"><div class="progress-bar" id="progBar"></div></div>
+      <div class="progress-label"><span id="progText">—</span><span id="progPct"></span></div>
+    </button>
 
     <!-- BƯỚC 1: QUÉT / NHẬP MÃ THÙNG -->
     <section id="viewScan">
@@ -338,7 +356,7 @@
 
     <!-- BƯỚC 2: THÔNG TIN THÙNG + NHẬP KỆ -->
     <section id="viewBox" hidden>
-      <button class="back" onclick="backToScan()">‹ Chọn thùng khác</button>
+      <button class="back" id="btnBack" onclick="goBack()">‹ Chọn thùng khác</button>
       <div class="box-card">
         <div class="box-id" id="bxId"></div>
         <div class="box-meta"><span id="bxInbound"></span> · <b id="bxQty"></b></div>
@@ -362,6 +380,21 @@
         </div>
         <div class="bin-help" id="binHelp"></div>
       </div>
+    </section>
+
+    <!-- THÙNG CHƯA LÊN KỆ + CẦN KIỂM TRA -->
+    <section id="viewMissing" hidden>
+      <button class="back" onclick="backToScan()">‹ Quay lại quét thùng</button>
+      <div class="miss-head">
+        <div>
+          <div class="miss-title">Thùng chưa lên kệ</div>
+          <div class="miss-sub" id="missSub"></div>
+        </div>
+        <button class="copy-btn" id="btnShare" onclick="shareMissing()">📤 Gửi danh sách</button>
+      </div>
+      <div class="hint" id="missPending" hidden></div>
+      <div id="missCheck"></div>
+      <div id="missList"></div>
     </section>
   </div>
 
@@ -530,6 +563,8 @@
         BOX_MAP[id].items.push(item);
       }
       BOX_LIST = Object.values(BOX_MAP);
+      // Các dòng của cùng một thùng mà vị trí kệ khác nhau trên Sheet (thường do sửa tay) -> cần kiểm tra
+      BOX_LIST.forEach((b) => { b.mixed = new Set(b.items.map((it) => String(it.bin || "").trim().toUpperCase())).size > 1; });
     }
 
     function renderProgress() {
@@ -538,7 +573,8 @@
       const pct = total ? Math.round((done / total) * 100) : 0;
       $("progBar").style.width = pct + "%";
       $("progText").innerHTML = total ? `<b>${done}</b> / ${total} thùng đã lên kệ` : "Chưa có dữ liệu";
-      $("progPct").textContent = total ? pct + "%" : "";
+      $("progPct").innerHTML = total ? `${pct}% · <span class="prog-more">Còn ${total - done} ›</span>` : "";
+      if (!$("viewMissing").hidden) renderMissing();
     }
 
     // ---------- BƯỚC 1: TÌM THÙNG ----------
@@ -636,6 +672,132 @@
       $("recentList").querySelectorAll(".recent-row").forEach((el) => { el.onclick = () => selectBox(el.dataset.id); });
     }
 
+    // ---------- THÙNG CHƯA LÊN KỆ + CẦN KIỂM TRA ----------
+    let returnToMissing = false;   // mở thùng từ danh sách thì lưu xong quay lại danh sách
+    const BIN_RE = new RegExp("^(" + Object.values(AREAS).map((a) => a.prefix).join("|") + ")\\d{6}$", "i");
+    const byBoxId = (a, b) => a.boxId.localeCompare(b.boxId, undefined, { numeric: true });
+
+    function missingData() {
+      const missing = BOX_LIST.filter((b) => !b.bin);
+      const check = [];
+      const seen = {};
+      const add = (b, why) => { if (!seen[b.boxId]) { seen[b.boxId] = 1; check.push({ b: b, why: why }); } };
+      BOX_LIST.forEach((b) => {
+        if (b.bin && !BIN_RE.test(b.bin)) add(b, `Vị trí kệ "${b.bin}" sai định dạng`);
+        else if (b.mixed) add(b, "Các dòng của thùng có vị trí kệ khác nhau trên Sheet");
+      });
+      // Lưu lỗi trên máy này (lần lưu gần nhất của thùng đó)
+      const latest = {};
+      recent.forEach((r) => { if (!latest[r.boxId]) latest[r.boxId] = r; });
+      Object.values(latest).forEach((r) => { if (r.status === "failed" && BOX_MAP[r.boxId]) add(BOX_MAP[r.boxId], `Lưu ${r.bin} chưa được trên máy này`); });
+      check.sort((x, y) => byBoxId(x.b, y.b));
+
+      // Nhóm theo đơn nhập
+      const groups = {};
+      missing.forEach((b) => { const k = b.inboundNo || "(không có đơn nhập)"; (groups[k] = groups[k] || []).push(b); });
+      const grouped = Object.keys(groups).sort().map((k) => [k, groups[k].sort(byBoxId)]);
+      return { missing: missing, check: check, groups: grouped };
+    }
+
+    function openMissing(refresh) {
+      returnToMissing = true;
+      selectedId = "";
+      digits = "";
+      $("binInput").value = "";
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      $("viewScan").hidden = true;
+      $("viewBox").hidden = true;
+      $("viewMissing").hidden = false;
+      renderMissing();
+      window.scrollTo(0, 0);
+      // Lấy dữ liệu đầy đủ mới nhất (kiểm tra cả từng dòng trên Sheet)
+      if (refresh) loadData(true);
+    }
+
+    function boxRow(b, pill, meta) {
+      return `
+        <button class="row" data-id="${esc(b.boxId)}">
+          <span class="row-main">
+            <span class="row-id">${esc(b.boxId)}</span>
+            <span class="row-meta">${meta}</span>
+          </span>
+          ${pill}
+        </button>`;
+    }
+
+    function renderMissing() {
+      const { missing, check, groups } = missingData();
+      const total = BOX_LIST.length;
+      $("missSub").textContent = total
+        ? `Còn ${missing.length} / ${total} thùng · cập nhật ${lastLoadAt ? clock(lastLoadAt) : "—"}`
+        : "Chưa có dữ liệu";
+
+      const pend = $("missPending");
+      pend.hidden = !outbox.length;
+      pend.textContent = `⏳ ${outbox.length} thùng đã lưu trên máy này đang chờ gửi lên Sheet.`;
+
+      $("missCheck").innerHTML = check.length
+        ? `<div class="grp-head warn"><span>⚠️ Cần kiểm tra</span><span>${check.length} thùng</span></div>
+           <div class="results">${check.map((c) => boxRow(c.b,
+             `<span class="pill pill-warn">${esc(c.b.bin || "Lỗi")}</span>`, esc(c.why))).join("")}</div>`
+        : "";
+
+      $("missList").innerHTML = missing.length
+        ? groups.map(([k, list]) => `
+            <div class="grp-head"><span>${esc(k)}</span><span>${list.length} thùng</span></div>
+            <div class="results">${list.map((b) => boxRow(b,
+              `<span class="pill pill-empty">Chưa lên kệ</span>`, `${b.totalQty} hộp · ${b.skuCount} mã`)).join("")}</div>`).join("")
+        : (total ? `<div class="all-done">🎉 Tất cả thùng đã lên kệ</div>` : "");
+
+      $("viewMissing").querySelectorAll(".row").forEach((el) => { el.onclick = () => selectBox(el.dataset.id); });
+    }
+
+    function missingText() {
+      const { missing, check, groups } = missingData();
+      const d = new Date();
+      const lines = [`Thùng chưa lên kệ: ${missing.length}/${BOX_LIST.length} (${clock()} ${d.getDate()}/${d.getMonth() + 1})`];
+      groups.forEach(([k, list]) => lines.push(`${k} (${list.length}): ${list.map((b) => b.boxId).join(", ")}`));
+      if (check.length) {
+        lines.push("", `Cần kiểm tra: ${check.length}`);
+        check.forEach((c) => lines.push(`${c.b.boxId}: ${c.why}`));
+      }
+      return lines.join("\n");
+    }
+
+    // Điện thoại: mở bảng chia sẻ (Zalo, tin nhắn…); máy tính: sao chép vào bộ nhớ tạm
+    function shareMissing() {
+      const text = missingText();
+      const btn = $("btnShare");
+      const done = (label) => {
+        btn.textContent = label;
+        setTimeout(() => { btn.textContent = "📤 Gửi danh sách"; }, 1500);
+      };
+      if (navigator.share) {
+        navigator.share({ text: text }).then(() => done("✓ Đã gửi"), () => {});
+        return;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => done("✓ Đã sao chép"), () => copyFallback(text, done));
+        return;
+      }
+      copyFallback(text, done);
+    }
+
+    function copyFallback(text, done) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) {}
+      ta.remove();
+      if (ok) done("✓ Đã sao chép");
+      else alertDlg("Danh sách thùng", text, "📋");
+    }
+
     // ---------- BƯỚC 2: THÙNG + KỆ ----------
     function selectBox(id) {
       const b = BOX_MAP[id];
@@ -678,12 +840,19 @@
       if (!same) $("binInput").value = "";
       renderDigits();
       $("viewScan").hidden = true;
+      $("viewMissing").hidden = true;
       $("viewBox").hidden = false;
+      $("btnBack").textContent = returnToMissing ? "‹ Danh sách chưa lên kệ" : "‹ Chọn thùng khác";
       window.scrollTo(0, 0);
       // Thùng chưa lên kệ: con trỏ vào ô kệ luôn để bàn phím số tự bật lên
       if (!b.bin && !same) $("binInput").focus();
       // Hỏi Sheet vị trí mới nhất của thùng này, phòng người khác vừa lưu
       if (!same) freshCheck(id);
+    }
+
+    function goBack() {
+      if (returnToMissing) openMissing(false);
+      else backToScan();
     }
 
     // Thùng đã lên kệ: phải bấm rõ ràng mới hiện ô nhập kệ mới
@@ -696,9 +865,11 @@
     function backToScan(focus = true) {
       selectedId = "";
       digits = "";
+      returnToMissing = false;
       $("boxInput").value = "";
       $("binInput").value = "";
       $("viewBox").hidden = true;
+      $("viewMissing").hidden = true;
       $("viewScan").hidden = false;
       search(false);
       if (focus) $("boxInput").focus();
@@ -769,11 +940,12 @@
         prevBin: b ? b.bin : "", prevOperator: b ? b.operator : "", prevTime: b ? b.updatedTime : "",
         at: Date.now()
       };
-      if (b) { b.bin = bin; b.operator = operator; b.updatedTime = ""; }
+      if (b) { b.bin = bin; b.operator = operator; b.updatedTime = ""; b.mixed = false; }
       addRecent(target, bin);
+      // Mở từ danh sách thùng chưa lên kệ thì quay lại danh sách; không thì focus ô tìm để quét thùng kế tiếp
+      if (returnToMissing) openMissing(false);
+      else backToScan(true);
       renderProgress();
-      // Focus ô tìm ngay để quét thùng kế tiếp
-      backToScan(true);
       showFlash(target, bin);
       enqueueSave(item);
     }
@@ -788,6 +960,7 @@
       const r = recent.find((x) => x.boxId === item.boxId && x.bin === item.bin && x.status === "pending");
       if (r) r.status = status;
       renderRecent();
+      if (!$("viewMissing").hidden) renderMissing();
     }
 
     // ---------- LƯU NGẦM: HÀNG CHỜ GỬI LÊN SHEET ----------
@@ -974,6 +1147,7 @@
         return false;
       }
       if (bin !== b.bin && op.toUpperCase() !== operator.toUpperCase()) b.changedAt = Date.now();
+      if (bin !== b.bin) b.mixed = false;   // server ghi lại cả thùng; lần tải đầy đủ sau sẽ kiểm tra lại
       b.bin = bin;
       b.operator = op;
       b.updatedTime = time || "";
@@ -1110,6 +1284,7 @@
       const items = [
         { t: "Ca làm việc" },
         { ic: "👤", b: "Đổi nhân viên / khu vực", s: `${operator || "Chưa nhập"} · ${floor ? area().name : "Chưa chọn"} (${prefix()})`, fn: openSetup },
+        { ic: "📋", b: "Thùng chưa lên kệ", s: `Còn ${BOX_LIST.filter((b) => !b.bin).length} thùng · xem & gửi danh sách`, fn: () => { closeMenu(); openMissing(true); } },
         { ic: "🔄", b: "Tải lại dữ liệu", s: lastLoadAt ? `Lần cuối ${clock(lastLoadAt)}` : "Chưa tải", fn: () => { closeMenu(); loadData(); } },
         { t: "Quản trị" }
       ];

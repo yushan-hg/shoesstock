@@ -277,6 +277,76 @@ function helpers(dom) {
     dom2.window.close();
   }
 
+  // ================= Thùng chưa lên kệ + cần kiểm tra =================
+  {
+    const s = makeServer();
+    s.items.push(
+      { inboundNo: 'IN5', boxId: 'IDAF261015D1', sku: 'S5', qty: 1, bin: 'S15000001', operator: 'A', updatedTime: '' },
+      { inboundNo: 'IN5', boxId: 'IDAF261015D1', sku: 'S5b', qty: 1, bin: '', operator: '', updatedTime: '' },   // dòng lệch
+      { inboundNo: 'IN6', boxId: 'IDAF261015E2', sku: 'S6', qty: 1, bin: 'S1500', operator: 'A', updatedTime: '' }  // sai định dạng
+    );
+    const dm = makeDom({ server: s }); const h = helpers(dm);
+    await tick(60);
+    check('tiến độ có nút "Còn N ›"', /Còn 3/.test(h.$('progPct').textContent));
+    const loadsBefore = s.calls.filter(c => c.action === 'load').length;
+    h.d.querySelector('.prog').click(); await tick(60);
+    check('chạm tiến độ: mở danh sách + tải lại dữ liệu', !h.$('viewMissing').hidden && h.$('viewScan').hidden
+      && s.calls.filter(c => c.action === 'load').length === loadsBefore + 1);
+    check('đếm đúng: còn 3 / 6', /Còn 3 \/ 6/.test(h.$('missSub').textContent), h.$('missSub').textContent);
+    const ids = () => [...h.$('missList').querySelectorAll('.row')].map(r => r.dataset.id);
+    check('liệt kê đúng thùng chưa lên kệ', JSON.stringify(ids()) === JSON.stringify(['IDAF261015A40', 'IDAF261015B7', 'IDAF261015C9']), ids().join(','));
+    const heads = [...h.$('missList').querySelectorAll('.grp-head')].map(g => [...g.children].map(c => c.textContent).join(' ')).join('|');
+    check('nhóm theo đơn nhập', heads === 'IN2 1 thùng|IN3 1 thùng|IN4 1 thùng', heads);
+    const checkText = h.$('missCheck').textContent;
+    check('cần kiểm tra: kệ sai định dạng', checkText.includes('IDAF261015E2') && checkText.includes('sai định dạng'));
+    check('cần kiểm tra: các dòng lệch nhau', checkText.includes('IDAF261015D1') && checkText.includes('khác nhau'));
+    check('cần kiểm tra: thùng bình thường không bị liệt kê', !checkText.includes('IDAF261015A4 '));
+
+    // Chạm thùng -> lên kệ -> lưu xong quay lại danh sách
+    h.$('missList').querySelector('.row[data-id="IDAF261015B7"]').click();
+    check('chạm thùng: mở màn lên kệ, nút quay lại về danh sách', !h.$('viewBox').hidden && h.$('btnBack').textContent.includes('Danh sách chưa lên kệ')
+      && h.d.activeElement === h.$('binInput'));
+    h.$('btnBack').click();
+    check('nút quay lại: về danh sách', !h.$('viewMissing').hidden && h.$('viewBox').hidden);
+    h.$('missList').querySelector('.row[data-id="IDAF261015B7"]').click();
+    h.typeBin('505050'); h.binEnter(); await tick(60);
+    check('lưu xong: quay lại danh sách, thùng biến mất', !h.$('viewMissing').hidden && !ids().includes('IDAF261015B7') && /Còn 2 \/ 6/.test(h.$('missSub').textContent));
+    check('lưu xong: Sheet có vị trí', s.current('IDAF261015B7').bin === 'S15505050');
+
+    // Lưu lỗi -> hiện trong cần kiểm tra
+    s.fail = () => ({ success: false, message: 'Lỗi giả' });
+    h.$('missList').querySelector('.row[data-id="IDAF261015C9"]').click();
+    h.typeBin('606060'); h.binEnter(); await tick(60);
+    h.dlgBtn('Đã hiểu').click();
+    check('lưu lỗi: thùng quay lại danh sách + vào cần kiểm tra', ids().includes('IDAF261015C9') && h.$('missCheck').textContent.includes('chưa được trên máy này'),
+      ids().join(',') + ' / ' + h.$('missCheck').textContent.replace(/\s+/g, ' ') + ' / missing hidden:' + h.$('viewMissing').hidden + ' box hidden:' + h.$('viewBox').hidden);
+    s.fail = null;
+
+    // Gửi danh sách (điện thoại có bảng chia sẻ)
+    let shared = null;
+    Object.defineProperty(h.w.navigator, 'share', { configurable: true, value: async (d) => { shared = d.text; } });
+    h.$('btnShare').click(); await tick(20);
+    check('gửi danh sách: nội dung đủ', shared && /Thùng chưa lên kệ: 2\/6/.test(shared) && shared.includes('IN2 (1): IDAF261015A40')
+      && shared.includes('Cần kiểm tra: 3') && shared.includes('IDAF261015E2: Vị trí kệ "S1500" sai định dạng'), shared);
+    check('gửi danh sách: nút báo đã gửi', h.$('btnShare').textContent.includes('Đã gửi'));
+
+    // Menu cũng mở được danh sách
+    h.$('viewMissing').querySelector('.back').click();
+    check('quay lại quét thùng', !h.$('viewScan').hidden && h.$('viewMissing').hidden);
+    h.g('openMenu()');
+    const mi = [...h.$('menuBody').querySelectorAll('.menu-item')].find(b => b.textContent.includes('Thùng chưa lên kệ'));
+    check('menu có mục Thùng chưa lên kệ', !!mi && /Còn 2 thùng/.test(mi.textContent));
+    mi.click(); await tick(60);
+    check('menu: mở danh sách', !h.$('viewMissing').hidden && h.$('menu').hidden);
+
+    // Làm xong hết
+    ['IDAF261015A40', 'IDAF261015C9', 'IDAF261015D1', 'IDAF261015E2'].forEach((id, i) => s.set(id, 'S1570000' + i, 'X'));
+    h.g('loadData(true)'); await tick(60);
+    check('hết thùng + hết lỗi: báo hoàn tất', h.$('missList').textContent.includes('Tất cả thùng đã lên kệ'));
+    check('lỗi đã sửa thì biến khỏi cần kiểm tra', !h.$('missCheck').textContent.includes('IDAF261015E2') && !h.$('missCheck').textContent.includes('IDAF261015D1'));
+    dm.window.close();
+  }
+
   // ================= Khu L10 =================
   {
     const server4 = makeServer();
