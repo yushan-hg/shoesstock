@@ -3,6 +3,7 @@
 const path = require('path');
 const fs = require('fs');
 const { JSDOM } = require('jsdom');
+const ExcelJS = require('exceljs');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 
@@ -45,7 +46,7 @@ function makeServer() {
         st.items = req.payload.values.map(v => ({ inboundNo: v[0], boxId: v[1], sku: v[2], qty: v[3], bin: v[4], operator: '', updatedTime: '' }));
         return { success: true, count: req.payload.values.length };
       case 'exportFile':
-        return st.legacy ? nope : { success: true, fileName: st.fileName.replace(/\.(xlsx|xls)$/i, '') + '.xlsx', base64: 'UEsDBA==' };
+        return st.legacy ? nope : { success: true, fileName: st.fileName.replace(/\.(xlsx|xls)$/i, '') + '.xlsx', base64: st.exportB64 || 'UEsDBA==' };
       case 'exportUrl': return { success: true, url: 'https://docs.google.com/spreadsheets/d/X/export?format=xlsx' };
       case 'verifyPin': return { success: req.pin === '9999' };
       case 'updateBatch': return st.legacy ? nope : { success: true, results: req.items.map(st.one) };
@@ -359,17 +360,50 @@ function helpers(dom) {
     const s = makeServer(); s.fileName = 'Lên kệ 02-12.xlsx';
     const df = makeDom({ server: s }); const h = helpers(df);
     let downloaded = null;
-    h.w.URL.createObjectURL = () => 'blob:x';
+    let downloadedBlob = null;
+    h.w.URL.createObjectURL = (b) => { downloadedBlob = b; return 'blob:x'; };
     h.w.URL.revokeObjectURL = () => {};
     h.w.HTMLAnchorElement.prototype.click = function() { downloaded = this.download; };
+    h.w.ExcelJS = ExcelJS;   // trên web thật thì tải từ CDN
     await tick(60);
     check('tên file: hiện trên màn chính', !h.$('fileName').hidden && h.$('fileName').textContent === '📄 Lên kệ 02-12.xlsx');
     check('tên file: có trong danh sách gửi Zalo', h.g('missingText()').startsWith('File: Lên kệ 02-12.xlsx\n'));
     h.g('askPin()'); h.$('dlgInput').value = '9999'; h.dlgBtn('Mở khoá').click(); await tick();
     check('menu xuất file: ghi rõ tên sẽ tải', h.$('menuBody').textContent.includes('Tải về: Lên kệ 02-12.xlsx'));
     h.g('closeMenu()');
-    h.g('exportCompletedFile()'); await tick(40);
-    check('xuất file: tải về đúng tên đã nạp', downloaded === 'Lên kệ 02-12.xlsx', String(downloaded));
+    h.g('exportCompletedFile()'); await tick(150);
+    check('xuất file: file hỏng không chỉnh được thì vẫn tải file gốc, đúng tên', downloaded === 'Lên kệ 02-12.xlsx', String(downloaded));
+
+    // File Excel thật từ Google: dòng cao 25, cột vừa dữ liệu, giữ màu
+    const src = new ExcelJS.Workbook();
+    const ws = src.addWorksheet('工作表1');
+    ws.addRow(['進倉單號', '貨主單號', '料號', '數量', '儲位', '人員', '時間']);
+    ws.addRow(['A2026112400324', 'IDAF261123A22', '78-20-BK-39', 15, 'S10091002', 'HUY', new Date(2026, 11, 2, 23, 30)]);
+    ws.addRow(['A2026112400324', 'H2610120016', 'MỘT-MÃ-HÀNG-RẤT-DÀI-ĐỂ-THỬ-ĐỘ-RỘNG', { formula: 'D2+1', result: 16 }, '', '', '']);
+    ws.getCell('A2').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } };
+    ws.getCell('B2').alignment = { horizontal: 'center' };
+    ws.getRow(2).height = 14;
+    s.exportB64 = Buffer.from(await src.xlsx.writeBuffer()).toString('base64');
+    downloaded = null; downloadedBlob = null;
+    h.g('exportCompletedFile()');
+    for (let i = 0; i < 60 && !downloaded; i++) await tick(50);
+    const out = new ExcelJS.Workbook();
+    const blobBytes = await new Promise((res, rej) => {
+      const fr = new h.w.FileReader();
+      fr.onload = () => res(Buffer.from(fr.result));
+      fr.onerror = rej;
+      fr.readAsArrayBuffer(downloadedBlob);
+    });
+    await out.xlsx.load(blobBytes);
+    const o = out.worksheets[0];
+    const heights = [1, 2, 3].map(r => o.getRow(r).height);
+    check('xuất file: mọi dòng cao 25', heights.every(x => x === 25), heights.join(','));
+    const widths = [1, 2, 3, 4, 5, 6, 7].map(c => o.getColumn(c).width);
+    check('xuất file: cột rộng vừa dữ liệu', widths[0] === 16 && widths[1] === 15 && widths[2] === 36 && widths[3] === 6 && widths[4] === 11 && widths[5] === 6 && widths[6] === 21, widths.join(','));
+    check('xuất file: giữ màu ô', o.getCell('A2').fill && o.getCell('A2').fill.fgColor.argb === 'FFFFFF00');
+    check('xuất file: chữ nằm giữa dòng, giữ căn ngang cũ', o.getCell('B2').alignment.vertical === 'middle' && o.getCell('B2').alignment.horizontal === 'center');
+    check('xuất file: giữ dữ liệu (công thức, ngày)', o.getCell('D3').value.formula === 'D2+1' && o.getCell('G2').value instanceof Date && o.getCell('C3').value === 'MỘT-MÃ-HÀNG-RẤT-DÀI-ĐỂ-THỬ-ĐỘ-RỘNG');
+    check('xuất file: vẫn đúng tên', downloaded === 'Lên kệ 02-12.xlsx');
 
     // Nạp file mới: gửi kèm tên file, xong thì hiện tên mới
     h.w.ExcelJS = {

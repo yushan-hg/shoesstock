@@ -1393,9 +1393,11 @@
       if (window.ExcelJS) return Promise.resolve();
       return new Promise((resolve, reject) => {
         const s = document.createElement("script");
+        const fail = () => reject(new Error("Không tải được thư viện đọc Excel"));
+        const timer = setTimeout(fail, 20000);   // mạng chập chờn: không treo mãi
         s.src = EXCELJS_URL;
-        s.onload = resolve;
-        s.onerror = () => reject(new Error("Không tải được thư viện đọc Excel"));
+        s.onload = () => { clearTimeout(timer); resolve(); };
+        s.onerror = () => { clearTimeout(timer); fail(); };
         document.head.appendChild(s);
       });
     }
@@ -1512,8 +1514,15 @@
             alertDlg("Lỗi", res.message || "Không thể tạo file!", "❌");
             return;
           }
-          if (res.base64) downloadBase64(res.base64, res.fileName || exportFileName());
-          else if (res.url) window.location.href = res.url;
+          if (res.base64) {
+            const name = res.fileName || exportFileName();
+            setSync("loading", "Đang chỉnh dòng/cột…");
+            // Không chỉnh được (VD không tải được thư viện Excel) thì vẫn tải file gốc
+            return formatExport(res.base64)
+              .then((buf) => downloadBytes(buf, name), () => downloadBytes(base64ToBytes(res.base64), name))
+              .then(() => refreshSync());
+          }
+          if (res.url) window.location.href = res.url;
           else alertDlg("Lỗi", "Không thể tạo file!", "❌");
         })
         .catch((err) => {
@@ -1522,10 +1531,56 @@
         });
     }
 
-    function downloadBase64(b64, name) {
+    // File xuất: mọi dòng cao 25, cột rộng vừa dữ liệu; màu và định dạng khác giữ nguyên
+    const EXPORT_ROW_HEIGHT = 25;
+
+    async function formatExport(b64) {
+      await ensureExcelJS();
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(base64ToBytes(b64).buffer);
+      wb.worksheets.forEach((ws) => {
+        const widths = [];
+        ws.eachRow({ includeEmpty: false }, (row) => {
+          row.height = EXPORT_ROW_HEIGHT;
+          row.eachCell({ includeEmpty: false }, (cell, col) => {
+            // Dòng cao hơn thì chữ nằm giữa dòng cho dễ đọc
+            cell.alignment = Object.assign({}, cell.alignment, { vertical: "middle" });
+            widths[col] = Math.max(widths[col] || 0, textWidth(cellText(cell)));
+          });
+        });
+        widths.forEach((w, col) => { if (w) ws.getColumn(col).width = Math.min(Math.max(w + 2, 6), 60); });
+      });
+      return wb.xlsx.writeBuffer();
+    }
+
+    function cellText(cell) {
+      const isDate = (v) => Object.prototype.toString.call(v) === "[object Date]";
+      let v = cell.value;
+      if (v && typeof v === "object" && !isDate(v)) {
+        if (v.richText) return v.richText.map((t) => t.text).join("");
+        if ("result" in v) v = v.result;          // ô công thức: lấy kết quả
+        else if (v.text) return String(v.text);    // ô liên kết
+      }
+      if (v == null) return "";
+      if (isDate(v)) return "0000-00-00 00:00:00";
+      return String(v);
+    }
+
+    // Chữ Trung/Nhật/Hàn và ký tự toàn khổ chiếm gấp đôi chiều rộng
+    function textWidth(s) {
+      let w = 0;
+      for (const ch of String(s)) w += /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/.test(ch) ? 2 : 1;
+      return w;
+    }
+
+    function base64ToBytes(b64) {
       const bin = atob(b64);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    }
+
+    function downloadBytes(bytes, name) {
       const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
