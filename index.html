@@ -1531,7 +1531,7 @@
         });
     }
 
-    // File xuất: mọi dòng cao 25, cột rộng vừa dữ liệu; màu và định dạng khác giữ nguyên
+    // File xuất: mọi dòng cao 25, cột rộng vừa dữ liệu, chữ căn giữa; màu và định dạng khác giữ nguyên
     const EXPORT_ROW_HEIGHT = 25;
 
     async function formatExport(b64) {
@@ -1543,8 +1543,8 @@
         ws.eachRow({ includeEmpty: false }, (row) => {
           row.height = EXPORT_ROW_HEIGHT;
           row.eachCell({ includeEmpty: false }, (cell, col) => {
-            // Dòng cao hơn thì chữ nằm giữa dòng cho dễ đọc
-            cell.alignment = Object.assign({}, cell.alignment, { vertical: "middle" });
+            // Mọi ô căn giữa cả ngang lẫn dọc (giữ các thiết lập khác như xuống dòng)
+            cell.alignment = Object.assign({}, cell.alignment, { horizontal: "center", vertical: "middle" });
             widths[col] = Math.max(widths[col] || 0, textWidth(cellText(cell)));
           });
         });
