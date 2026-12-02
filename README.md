@@ -19,6 +19,10 @@ apps-script/Code.gs   → dán vào Apps Script của Google Sheet (backend)
 5. Copy URL Web App (dạng `https://script.google.com/macros/s/.../exec`).
 
 > Mỗi lần sửa `Code.gs`, vào **Deploy → Manage deployments → Edit → Version: New version** để giữ nguyên URL.
+>
+> Nút **Xuất file** tạo file Excel ngay trên Apps Script để tải về **đúng tên file đã nạp**, nên script cần quyền đọc Drive.
+> Lần deploy đầu tiên có tính năng này, Google sẽ hỏi cấp quyền: chọn tài khoản → **Advanced → Go to … (unsafe) → Allow**.
+> Chưa cấp quyền thì nút Xuất file vẫn chạy nhưng tên file theo Google.
 
 ## 2. Gắn URL vào giao diện
 

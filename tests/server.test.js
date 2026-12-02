@@ -11,13 +11,19 @@ function makeSheet(rows) {
   return {
     stats, data,
     getLastRow: () => data.length,
+    clear: () => { data.length = 0; },
+    appendRow: (r) => { data.push(r.slice()); },
     getRange: (row, col, nr = 1, nc = 1) => ({
       getValues() { stats.reads++; return data.slice(row - 1, row - 1 + nr).map(r => r.slice(col - 1, col - 1 + nc)); },
       setValues(v) {
         stats.writes++; stats.cellsWritten += nr * nc;
         if (v.length !== nr || v.some(x => x.length !== nc)) throw new Error('kích thước sai');
-        v.forEach((r, i) => r.forEach((c, j) => { data[row - 1 + i][col - 1 + j] = c; }));
-      }
+        v.forEach((r, i) => {
+          if (!data[row - 1 + i]) data[row - 1 + i] = ['', '', '', '', '', '', ''];
+          r.forEach((c, j) => { data[row - 1 + i][col - 1 + j] = c; });
+        });
+      },
+      setFontWeight() {}, setBackgrounds() {}, setFontColors() {}
     })
   };
 }
@@ -31,9 +37,23 @@ const sheet = makeSheet([header,
   ['IN1', 'BOX1', 'S5', 1, '', '', ''],   // BOX1 không liền nhau
   ['IN4', 'BOX4', 'S6', 1, 'S15000001', 'A', '2026-10-01 02:00:00'],
 ]);
+const props = {};
+const fetches = [];
+let exportStatus = 200;
 const ctx = {
-  SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: () => sheet }) },
-  Utilities: { formatDate: (d, tz, f) => f.length > 12 ? '2026-10-29 10:00:00' : '10:00 29/10' },
+  SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: () => sheet, getId: () => 'SHEETID', getName: () => 'Kho Google Sheet' }) },
+  Utilities: {
+    formatDate: (d, tz, f) => f.length > 12 ? '2026-10-29 10:00:00' : '10:00 29/10',
+    base64Encode: (bytes) => Buffer.from(bytes).toString('base64')
+  },
+  PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; } }) },
+  ScriptApp: { getOAuthToken: () => 'TOKEN' },
+  UrlFetchApp: {
+    fetch: (url, opt) => {
+      fetches.push({ url, opt });
+      return { getResponseCode: () => exportStatus, getBlob: () => ({ getBytes: () => [80, 75, 3, 4] }) };
+    }
+  },
   console
 };
 vm.createContext(ctx);
@@ -92,6 +112,29 @@ let c = ctx.checkBox('box3');
 check('checkBox: thùng đã lên kệ', c.success && c.found && c.bin === 'S15444444' && c.operator === 'A' && c.updatedTime === '10:00 29/10', j(c));
 c = ctx.checkBox('NOPE');
 check('checkBox: không có thùng', c.success && c.found === false);
+
+// ---- Tên file: chưa nạp lần nào thì xuất theo tên Google Sheet ----
+let ex = ctx.exportFile();
+check('xuất file: chưa nạp thì lấy tên Google Sheet', ex.success && ex.fileName === 'Kho Google Sheet.xlsx', JSON.stringify(ex));
+check('xuất file: tải bản xlsx của chính Sheet, kèm quyền', fetches[0].url.includes('/d/SHEETID/export?format=xlsx') && fetches[0].opt.headers.Authorization === 'Bearer TOKEN');
+check('xuất file: trả nội dung file (base64)', ex.base64 === Buffer.from([80, 75, 3, 4]).toString('base64'));
+
+// ---- Nạp file: giữ tên ----
+r = ctx.importDataWithStyles({ values: [['IN9', 'BOXZ', 'S9', 3, '']], bgColors: [], fontColors: [], fileName: ' Lên kệ 02-12.xls ' });
+check('nạp file: thành công', r.success && r.count === 1);
+check('nạp file: lưu tên file', props.IMPORT_FILE_NAME === 'Lên kệ 02-12.xls');
+const loaded = ctx.loadAllWarehouseData();
+check('tải dữ liệu: trả tên file', loaded.fileName === 'Lên kệ 02-12.xls' && loaded.items.length === 1 && loaded.items[0].boxId === 'BOXZ');
+check('bins: trả tên file', ctx.getBinsSnapshot().fileName === 'Lên kệ 02-12.xls');
+ex = ctx.exportFile();
+check('xuất file: đúng tên đã nạp, đuôi .xlsx', ex.fileName === 'Lên kệ 02-12.xlsx', ex.fileName);
+ctx.importDataWithStyles({ values: [['IN9', 'BOXZ', 'S9', 3, '']], fileName: 'Kho T12.xlsx' });
+check('xuất file: tên .xlsx giữ nguyên', ctx.exportFile().fileName === 'Kho T12.xlsx');
+
+// ---- Google chưa cho tải (chưa cấp quyền): vẫn trả link cũ ----
+exportStatus = 401;
+ex = ctx.exportFile();
+check('xuất file lỗi quyền: trả link Google để vẫn tải được', ex.success && !ex.base64 && /export\?format=xlsx/.test(ex.url), JSON.stringify(ex));
 
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

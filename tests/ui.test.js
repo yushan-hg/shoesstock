@@ -18,7 +18,7 @@ const ITEMS = () => [
 // down = mất mạng; legacy = Apps Script bản cũ (chưa có updateBatch/bins/checkBox/expectBin);
 // noRealtime = có updateBatch nhưng chưa có bins/checkBox; hold(action) = giữ phản hồi lại để thử tình huống chạy đua
 function makeServer() {
-  const st = { calls: [], down: false, legacy: false, noRealtime: false, fail: null, held: {}, items: ITEMS() };
+  const st = { calls: [], down: false, legacy: false, noRealtime: false, fail: null, held: {}, items: ITEMS(), fileName: '' };
   st.current = (id) => {
     const rows = st.items.filter(i => i.boxId === id);
     const r = rows.find(x => x.bin) || rows[0];
@@ -39,7 +39,14 @@ function makeServer() {
   st.answer = (req) => {
     const nope = { success: false, message: 'Action không hợp lệ: ' + req.action };
     switch (req.action) {
-      case 'load': return { success: true, items: st.items.map(x => ({ ...x })) };
+      case 'load': return st.legacy ? { success: true, items: st.items.map(x => ({ ...x })) } : { success: true, items: st.items.map(x => ({ ...x })), fileName: st.fileName };
+      case 'import':
+        st.fileName = req.payload.fileName || '';
+        st.items = req.payload.values.map(v => ({ inboundNo: v[0], boxId: v[1], sku: v[2], qty: v[3], bin: v[4], operator: '', updatedTime: '' }));
+        return { success: true, count: req.payload.values.length };
+      case 'exportFile':
+        return st.legacy ? nope : { success: true, fileName: st.fileName.replace(/\.(xlsx|xls)$/i, '') + '.xlsx', base64: 'UEsDBA==' };
+      case 'exportUrl': return { success: true, url: 'https://docs.google.com/spreadsheets/d/X/export?format=xlsx' };
       case 'verifyPin': return { success: req.pin === '9999' };
       case 'updateBatch': return st.legacy ? nope : { success: true, results: req.items.map(st.one) };
       case 'updateLocation': return st.one(req);
@@ -51,7 +58,7 @@ function makeServer() {
       case 'bins': {
         if (st.legacy || st.noRealtime) return nope;
         const ids = [...new Set(st.items.map(i => i.boxId))];
-        return { success: true, rows: st.items.length, boxes: ids.map(id => { const c = st.current(id); return [id, c.bin, c.operator, c.updatedTime]; }) };
+        return { success: true, rows: st.items.length, fileName: st.fileName, boxes: ids.map(id => { const c = st.current(id); return [id, c.bin, c.operator, c.updatedTime]; }) };
       }
     }
   };
@@ -345,6 +352,59 @@ function helpers(dom) {
     check('hết thùng + hết lỗi: báo hoàn tất', h.$('missList').textContent.includes('Tất cả thùng đã lên kệ'));
     check('lỗi đã sửa thì biến khỏi cần kiểm tra', !h.$('missCheck').textContent.includes('IDAF261015E2') && !h.$('missCheck').textContent.includes('IDAF261015D1'));
     dm.window.close();
+  }
+
+  // ================= Tên file đã nạp =================
+  {
+    const s = makeServer(); s.fileName = 'Lên kệ 02-12.xlsx';
+    const df = makeDom({ server: s }); const h = helpers(df);
+    let downloaded = null;
+    h.w.URL.createObjectURL = () => 'blob:x';
+    h.w.URL.revokeObjectURL = () => {};
+    h.w.HTMLAnchorElement.prototype.click = function() { downloaded = this.download; };
+    await tick(60);
+    check('tên file: hiện trên màn chính', !h.$('fileName').hidden && h.$('fileName').textContent === '📄 Lên kệ 02-12.xlsx');
+    check('tên file: có trong danh sách gửi Zalo', h.g('missingText()').startsWith('File: Lên kệ 02-12.xlsx\n'));
+    h.g('askPin()'); h.$('dlgInput').value = '9999'; h.dlgBtn('Mở khoá').click(); await tick();
+    check('menu xuất file: ghi rõ tên sẽ tải', h.$('menuBody').textContent.includes('Tải về: Lên kệ 02-12.xlsx'));
+    h.g('closeMenu()');
+    h.g('exportCompletedFile()'); await tick(40);
+    check('xuất file: tải về đúng tên đã nạp', downloaded === 'Lên kệ 02-12.xlsx', String(downloaded));
+
+    // Nạp file mới: gửi kèm tên file, xong thì hiện tên mới
+    h.w.ExcelJS = {
+      Workbook: function() {
+        const rows = { 2: ['IN7', 'IDAF999A1', 'SKU-1', 4, ''], 3: ['IN7', 'IDAF999A2', 'SKU-2', 2, ''] };
+        this.worksheets = [{
+          rowCount: 3,
+          getRow: (r) => ({ getCell: (c) => { const v = (rows[r] || [])[c - 1]; return { value: v === undefined ? null : v, text: v === undefined ? '' : String(v) }; } })
+        }];
+        this.xlsx = { load: async () => {} };
+      }
+    };
+    const file = { name: 'Kho T12 - đợt 2.xlsx', arrayBuffer: async () => new ArrayBuffer(8) };
+    h.g('handleExcelUpload')({ target: { files: [file], value: 'x' } });
+    check('nạp file: hỏi xác nhận kèm tên file', h.modalOpen() && h.$('dlgBody').textContent.includes('Kho T12 - đợt 2.xlsx'));
+    h.dlgBtn('Nạp file').click(); await tick(100);
+    const imp = s.calls.find(c => c.action === 'import');
+    check('nạp file: gửi tên file lên server', imp && imp.payload.fileName === 'Kho T12 - đợt 2.xlsx' && imp.payload.values.length === 2);
+    check('nạp file xong: hiện tên file mới + dữ liệu mới', h.$('fileName').textContent === '📄 Kho T12 - đợt 2.xlsx' && !!h.g(`BOX_MAP['IDAF999A1']`));
+    h.dlgBtn('Đã hiểu') && h.dlgBtn('Đã hiểu').click();
+
+    // Máy khác nạp file khác (cùng thùng, khác tên): tự cập nhật tên
+    s.fileName = 'Kho T12 - đợt 3.xlsx';
+    h.g('pollBins()'); await tick(100);
+    check('máy khác nạp file: tự đổi sang tên mới', h.$('fileName').textContent === '📄 Kho T12 - đợt 3.xlsx');
+    df.window.close();
+
+    // Apps Script cũ: không có tên file -> ẩn dòng tên; xuất file dùng link cũ
+    const s2 = makeServer(); s2.legacy = true;
+    const dl = makeDom({ server: s2 }); const h2 = helpers(dl);
+    await tick(60);
+    check('bản cũ: ẩn dòng tên file', h2.$('fileName').hidden);
+    h2.g('adminPin = "9999"'); h2.g('exportCompletedFile()'); await tick(60);
+    check('bản cũ: xuất file chuyển sang link Google', s2.calls.some(c => c.action === 'exportUrl'));
+    dl.window.close();
   }
 
   // ================= Khu L10 =================

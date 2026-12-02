@@ -94,6 +94,8 @@
     .progress-label b { color: var(--text); }
     .prog { display: block; width: 100%; border: none; background: none; padding: 0; text-align: left; font: inherit; color: inherit; }
     .prog-more { color: var(--accent-dark); font-weight: 600; }
+    .file-name { margin-top: 10px; font-size: 13px; font-weight: 600; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .file-name + .progress { margin-top: 6px; }
 
     /* THÙNG CHƯA LÊN KỆ */
     .miss-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
@@ -334,6 +336,7 @@
 
     <!-- Chạm vào tiến độ để xem thùng chưa lên kệ -->
     <button class="prog" onclick="openMissing(true)" aria-label="Xem thùng chưa lên kệ">
+      <div class="file-name" id="fileName" hidden></div>
       <div class="progress"><div class="progress-bar" id="progBar"></div></div>
       <div class="progress-label"><span id="progText">—</span><span id="progPct"></span></div>
     </button>
@@ -535,6 +538,7 @@
           if (!res.success) throw new Error(res.message || "Lỗi tải dữ liệu");
           buildCache(res.items);
           applyOutbox();
+          setFileName(res.fileName);
           lastLoadAt = Date.now();
           lastSyncText = `${res.items.length} dòng · cập nhật ${clock()}`;
           loading = false;
@@ -544,6 +548,14 @@
         })
         .catch(() => { if (!outbox.length) setSync("err", "Mất kết nối · chạm để thử lại"); })
         .finally(() => { loading = false; });
+    }
+
+    // Tên file Excel đã nạp lên Sheet (để biết đang làm đợt hàng nào)
+    let importFileName = "";
+    function setFileName(name) {
+      importFileName = typeof name === "string" ? name : "";
+      $("fileName").textContent = "📄 " + importFileName;
+      $("fileName").hidden = !importFileName;
     }
 
     function setSync(state, text) {
@@ -756,6 +768,7 @@
       const { missing, check, groups } = missingData();
       const d = new Date();
       const lines = [`Thùng chưa lên kệ: ${missing.length}/${BOX_LIST.length} (${clock()} ${d.getDate()}/${d.getMonth() + 1})`];
+      if (importFileName) lines.splice(0, 0, `File: ${importFileName}`);
       groups.forEach(([k, list]) => lines.push(`${k} (${list.length}): ${list.map((b) => b.boxId).join(", ")}`));
       if (check.length) {
         lines.push("", `Cần kiểm tra: ${check.length}`);
@@ -1183,8 +1196,9 @@
             if (/Action không hợp lệ/.test(r.message || "")) binsSupported = false;
             return;
           }
-          // Có thùng mới / bớt thùng (vừa nạp file khác) thì tải lại toàn bộ
-          if (r.boxes.length !== BOX_LIST.length || r.boxes.some((x) => !BOX_MAP[x[0]])) {
+          // Vừa nạp file khác (đổi tên file, thêm/bớt thùng) thì tải lại toàn bộ
+          const otherFile = typeof r.fileName === "string" && r.fileName !== importFileName;
+          if (otherFile || r.boxes.length !== BOX_LIST.length || r.boxes.some((x) => !BOX_MAP[x[0]])) {
             needReload = true;
             return;
           }
@@ -1291,7 +1305,7 @@
       if (adminPin) {
         items.push(
           { ic: "📥", b: "Nạp file Excel mới", s: "Thay toàn bộ dữ liệu trên Sheet", fn: () => { closeMenu(); $("fileInput").click(); } },
-          { ic: "📤", b: "Xuất file đã xong", s: "Tải về file .xlsx", fn: () => { closeMenu(); exportCompletedFile(); } },
+          { ic: "📤", b: "Xuất file đã xong", s: importFileName ? `Tải về: ${exportFileName()}` : "Tải về file .xlsx", fn: () => { closeMenu(); exportCompletedFile(); } },
           { ic: "🔒", b: "Khoá quản trị", s: "", fn: () => { adminPin = ""; renderMenu(); } }
         );
       } else {
@@ -1460,7 +1474,7 @@
               }
 
               setSync("loading", "Đang ghi lên Sheet…");
-              return callApi("import", { pin: adminPin, payload: { values: rows, bgColors: bgColors, fontColors: fontColors } });
+              return callApi("import", { pin: adminPin, payload: { values: rows, bgColors: bgColors, fontColors: fontColors, fileName: file.name } });
             })
             .then((res) => {
               if (res.success) {
@@ -1479,21 +1493,48 @@
       );
     }
 
+    // Tên file xuất = đúng tên file đã nạp, đuôi .xlsx (server cũng đặt tên theo quy tắc này)
+    function exportFileName() {
+      return importFileName.replace(/\.(xlsx|xlsm|xls|csv)$/i, "") + ".xlsx";
+    }
+
     function exportCompletedFile() {
-      setSync("loading", "Đang tạo link tải…");
-      callApi("exportUrl", { pin: adminPin })
+      setSync("loading", "Đang tạo file Excel…");
+      callApi("exportFile", { pin: adminPin })
         .then((res) => {
-          setSync("ok", "Sẵn sàng");
-          if (!res.success || !res.url) {
-            alertDlg("Lỗi", res.message || "Không thể lấy link tải file!", "❌");
+          // Apps Script bản cũ chưa có exportFile: dùng link tải của Google như trước
+          if (!res.success && /Action không hợp lệ/.test(res.message || "")) return callApi("exportUrl", { pin: adminPin });
+          return res;
+        })
+        .then((res) => {
+          refreshSync();
+          if (!res.success) {
+            alertDlg("Lỗi", res.message || "Không thể tạo file!", "❌");
             return;
           }
-          window.location.href = res.url;
+          if (res.base64) downloadBase64(res.base64, res.fileName || exportFileName());
+          else if (res.url) window.location.href = res.url;
+          else alertDlg("Lỗi", "Không thể tạo file!", "❌");
         })
         .catch((err) => {
           setSync("err", "Xuất file thất bại");
           alertDlg("Lỗi xuất file", err.message, "❌");
         });
+    }
+
+    function downloadBase64(b64, name) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
     }
   </script>
 </body>

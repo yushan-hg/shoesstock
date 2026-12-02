@@ -57,6 +57,10 @@ function doPost(e) {
       if (!isValidPin(req.pin)) return jsonOut({ success: false, message: "Sai mã PIN Admin!" });
       return jsonOut({ success: true, url: getExportDownloadUrl() });
 
+    case 'exportFile':
+      if (!isValidPin(req.pin)) return jsonOut({ success: false, message: "Sai mã PIN Admin!" });
+      return jsonOut(exportFile());
+
     default:
       return jsonOut({ success: false, message: "Action không hợp lệ: " + req.action });
   }
@@ -115,7 +119,7 @@ function loadAllWarehouseData() {
       });
     }
 
-    return { success: true, items: items };
+    return { success: true, items: items, fileName: getImportFileName_() };
   } catch (err) {
     return { success: false, message: err.toString() };
   }
@@ -153,7 +157,7 @@ function getBinsSnapshot() {
         boxes[seen[id]] = [id, bin, String(data[i][4] || "").trim(), formatShortTime_(data[i][5])];
       }
     }
-    return { success: true, rows: data.length, boxes: boxes };
+    return { success: true, rows: data.length, boxes: boxes, fileName: getImportFileName_() };
   } catch (err) {
     return { success: false, message: err.toString() };
   }
@@ -321,14 +325,46 @@ function importDataWithStyles(payload) {
       if (bgColors.length === numRows) range.setBackgrounds(bgColors);
       if (fontColors.length === numRows) range.setFontColors(fontColors);
     }
+    // Giữ tên file đã nạp: app hiện tên này, và xuất file ra cũng mang tên này
+    PropertiesService.getScriptProperties().setProperty('IMPORT_FILE_NAME', String(payload.fileName || "").trim());
     return { success: true, count: rows.length };
   } catch (err) {
     return { success: false, message: err.toString() };
   }
 }
 
+function getImportFileName_() {
+  return PropertiesService.getScriptProperties().getProperty('IMPORT_FILE_NAME') || "";
+}
+
+// Tên file khi xuất: đúng tên file đã nạp (đuôi đổi thành .xlsx); chưa có thì lấy tên Google Sheet
+function exportFileName_() {
+  var name = getImportFileName_() || SpreadsheetApp.getActiveSpreadsheet().getName();
+  return name.replace(/\.(xlsx|xlsm|xls|csv)$/i, "") + ".xlsx";
+}
+
 // 4. Lấy link xuất file trực tiếp từ Google Sheets
 function getExportDownloadUrl() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   return "https://docs.google.com/spreadsheets/d/" + ss.getId() + "/export?format=xlsx";
+}
+
+// 5. Tạo file .xlsx (giữ màu) ngay trên server để máy tải về đúng tên file đã nạp.
+// Cần quyền đọc Drive để tải bản xuất của chính Sheet này:
+// DriveApp.getFiles() — dòng chú thích này để Apps Script xin quyền Drive khi deploy.
+function exportFile() {
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var resp = UrlFetchApp.fetch(getExportDownloadUrl(), {
+      headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
+      muteHttpExceptions: true
+    });
+    if (resp.getResponseCode() !== 200) {
+      // Chưa cấp quyền / lỗi tạm thời: trả link cũ để máy vẫn tải được (tên theo Google)
+      return { success: true, url: getExportDownloadUrl(), fileName: exportFileName_(), message: "HTTP " + resp.getResponseCode() };
+    }
+    return { success: true, fileName: exportFileName_(), base64: Utilities.base64Encode(resp.getBlob().getBytes()) };
+  } catch (err) {
+    return { success: true, url: getExportDownloadUrl(), fileName: exportFileName_(), message: err.toString() };
+  }
 }
