@@ -379,7 +379,7 @@ function helpers(dom) {
     const ws = src.addWorksheet('工作表1');
     ws.addRow(['進倉單號', '貨主單號', '料號', '數量', '儲位', '人員', '時間']);
     ws.addRow(['A2026112400324', 'IDAF261123A22', '78-20-BK-39', 15, 'S10091002', 'HUY', new Date(2026, 11, 2, 23, 30)]);
-    ws.addRow(['A2026112400324', 'H2610120016', 'MỘT-MÃ-HÀNG-RẤT-DÀI-ĐỂ-THỬ-ĐỘ-RỘNG', { formula: 'D2+1', result: 16 }, '', '', '']);
+    ws.addRow(['A2026112400324', 'H2610120016', 'MỘT-MÃ-HÀNG-RẤT-DÀI-ĐỂ-THỬ-ĐỘ-RỘNG', { formula: 'D2+1', result: 16 }, null, null, null]);   // chưa lên kệ: ô kệ trống
     ws.getCell('A2').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } };
     ws.getCell('B2').alignment = { horizontal: 'left', wrapText: true };
     ws.getRow(2).height = 14;
@@ -398,14 +398,21 @@ function helpers(dom) {
     const o = out.worksheets[0];
     const heights = [1, 2, 3].map(r => o.getRow(r).height);
     check('xuất file: mọi dòng cao 25', heights.every(x => x === 25), heights.join(','));
-    const widths = [1, 2, 3, 4, 5, 6, 7].map(c => o.getColumn(c).width);
-    check('xuất file: cột rộng vừa dữ liệu', widths[0] === 16 && widths[1] === 15 && widths[2] === 36 && widths[3] === 6 && widths[4] === 11 && widths[5] === 6 && widths[6] === 21, widths.join(','));
+    const header = [1, 2, 3, 4, 5, 6, 7].map(c => o.getRow(1).getCell(c).value);
+    check('xuất file: bỏ cột 人員 + 時間, còn 5 cột', JSON.stringify(header) === JSON.stringify(['進倉單號', '貨主單號', '料號', '數量', '儲位', null, null]), JSON.stringify(header));
+    check('xuất file: dữ liệu các cột còn lại không bị lệch', o.getCell('E2').value === 'S10091002' && o.getCell('F2').value === null && o.getCell('G2').value === null);
+    const widths = [1, 2, 3, 4, 5].map(c => o.getColumn(c).width);
+    check('xuất file: cột rộng vừa dữ liệu', widths.join(',') === '16,15,36,6,11', widths.join(','));
     check('xuất file: giữ màu ô', o.getCell('A2').fill && o.getCell('A2').fill.fgColor.argb === 'FFFFFF00');
-    const aligns = [];
-    [1, 2, 3].forEach(r => [1, 2, 3, 4, 5, 6, 7].forEach(c => { const a = o.getRow(r).getCell(c).alignment; if (o.getRow(r).getCell(c).value !== null && o.getRow(r).getCell(c).value !== '') aligns.push(a && a.horizontal === 'center' && a.vertical === 'middle'); }));
-    check('xuất file: mọi ô có dữ liệu căn giữa ngang + dọc', aligns.length >= 17 && aligns.every(Boolean), aligns.length + ' ô');
+    const cells = [];
+    [1, 2, 3].forEach(r => [1, 2, 3, 4, 5].forEach(c => cells.push(o.getRow(r).getCell(c))));
+    check('xuất file: mọi ô căn giữa ngang + dọc', cells.every(c => c.alignment && c.alignment.horizontal === 'center' && c.alignment.vertical === 'middle'));
+    const thin = (b) => b && b.style === 'thin';
+    check('xuất file: kẻ viền 4 cạnh mọi ô (15 ô, kể cả ô trống)', cells.length === 15 && cells.every(c => c.border && thin(c.border.top) && thin(c.border.bottom) && thin(c.border.left) && thin(c.border.right)));
+    check('xuất file: ô kệ trống vẫn có viền', o.getCell('E3').value === null && thin(o.getCell('E3').border.top));
+    check('xuất file: không kẻ viền ra ngoài vùng dữ liệu', !o.getCell('F2').border || !o.getCell('F2').border.top);
     check('xuất file: căn giữa đè lên căn trái cũ, giữ xuống dòng', o.getCell('B2').alignment.horizontal === 'center' && o.getCell('B2').alignment.wrapText === true);
-    check('xuất file: giữ dữ liệu (công thức, ngày)', o.getCell('D3').value.formula === 'D2+1' && o.getCell('G2').value instanceof Date && o.getCell('C3').value === 'MỘT-MÃ-HÀNG-RẤT-DÀI-ĐỂ-THỬ-ĐỘ-RỘNG');
+    check('xuất file: giữ dữ liệu (công thức)', o.getCell('D3').value.formula === 'D2+1' && o.getCell('C3').value === 'MỘT-MÃ-HÀNG-RẤT-DÀI-ĐỂ-THỬ-ĐỘ-RỘNG');
     check('xuất file: vẫn đúng tên', downloaded === 'Lên kệ 02-12.xlsx');
 
     // Nạp file mới: gửi kèm tên file, xong thì hiện tên mới

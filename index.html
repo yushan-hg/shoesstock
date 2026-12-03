@@ -1531,24 +1531,38 @@
         });
     }
 
-    // File xuất: mọi dòng cao 25, cột rộng vừa dữ liệu, chữ căn giữa; màu và định dạng khác giữ nguyên
+    // File xuất: bỏ cột nhân viên/thời gian, kẻ viền, dòng cao 25, cột rộng vừa dữ liệu, chữ căn giữa;
+    // màu và định dạng khác giữ nguyên
     const EXPORT_ROW_HEIGHT = 25;
+    // Sheet dữ liệu: cột F = 人員 (nhân viên), G = 時間 (thời gian) — không đưa vào file xuất
+    const EXPORT_DROP_COLUMNS = [6, 7];
+    const THIN = { style: "thin", color: { argb: "FF000000" } };
 
     async function formatExport(b64) {
       await ensureExcelJS();
       const wb = new ExcelJS.Workbook();
       await wb.xlsx.load(base64ToBytes(b64).buffer);
+      const dataSheet = wb.getWorksheet("工作表1") || wb.worksheets[0];
+      EXPORT_DROP_COLUMNS.slice().sort((a, b) => b - a).forEach((col) => dataSheet.spliceColumns(col, 1));
+
       wb.worksheets.forEach((ws) => {
+        // Vùng dữ liệu: tới cột cuối cùng có giá trị, để ô trống bên trong cũng được kẻ viền
+        let lastCol = 0;
+        ws.eachRow({ includeEmpty: false }, (row) => {
+          row.eachCell({ includeEmpty: false }, (cell, col) => { lastCol = Math.max(lastCol, col); });
+        });
         const widths = [];
         ws.eachRow({ includeEmpty: false }, (row) => {
           row.height = EXPORT_ROW_HEIGHT;
-          row.eachCell({ includeEmpty: false }, (cell, col) => {
-            // Mọi ô căn giữa cả ngang lẫn dọc (giữ các thiết lập khác như xuống dòng)
+          for (let col = 1; col <= lastCol; col++) {
+            const cell = row.getCell(col);
+            // Căn giữa ngang + dọc (giữ các thiết lập khác như xuống dòng), kẻ viền 4 cạnh
             cell.alignment = Object.assign({}, cell.alignment, { horizontal: "center", vertical: "middle" });
+            cell.border = { top: THIN, left: THIN, bottom: THIN, right: THIN };
             widths[col] = Math.max(widths[col] || 0, textWidth(cellText(cell)));
-          });
+          }
         });
-        widths.forEach((w, col) => { if (w) ws.getColumn(col).width = Math.min(Math.max(w + 2, 6), 60); });
+        widths.forEach((w, col) => { if (col) ws.getColumn(col).width = Math.min(Math.max(w + 2, 6), 60); });
       });
       return wb.xlsx.writeBuffer();
     }
