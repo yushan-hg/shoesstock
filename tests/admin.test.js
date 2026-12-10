@@ -235,7 +235,7 @@ const visible = (h) => ['pgProgress', 'pgBox', 'viewStaff', 'viewEmp', 'pgFile']
     const sent = edits()[0];
     check('lưu: gửi kèm kệ đang thấy, lý do, người tính lỗi, PIN', sent && sent.expectBin === 'S10111111' && sent.bin === 'S15222333' && sent.reason === 'Gõ nhầm số kệ' && sent.blame === 'OLD' && sent.pin === '9999');
     check('lưu xong: hiện kệ mới, lịch sử có dòng quản lý sửa kèm lý do', h.$('editForm').hidden && h.$('bxState').textContent.includes('S15222333') && h.$('bxLog').querySelectorAll('.log-row').length === 2
-      && h.$('bxLog').querySelector('.log-edit').textContent.includes('Gõ nhầm số kệ') && h.$('boxNote').textContent.includes('Đã sửa'));
+      && h.$('bxLog').querySelector('.log-edit').textContent.includes('Gõ nhầm số kệ') && h.$('editNote').textContent.includes('Đã sửa'));
     act('bin');
     check('sửa lại lần nữa: mặc định không tính lỗi cho nhân viên', on('efBlame') === '');
     chip('efBlame', 'OLD'); chip('efReasons', 'Dồn kệ');
@@ -269,10 +269,10 @@ const visible = (h) => ['pgProgress', 'pgBox', 'viewStaff', 'viewEmp', 'pgFile']
     await openIt(B7); act('bin'); set('efDigits', '555555'); chip('efReasons', 'Gõ nhầm số kệ');
     s.set(B7, 'S15888888', 'AN');
     let n = edits().length; await save();
-    check('nhân viên vừa chuyển kệ: không đè lên, báo và hiện kệ mới nhất', s.current(B7).bin === 'S15888888' && edits().length === n + 1 && h.$('boxNote').textContent.includes('vừa có thay đổi') && h.$('bxState').textContent.includes('S15888888'));
+    check('nhân viên vừa chuyển kệ: không đè lên, báo và hiện kệ mới nhất', s.current(B7).bin === 'S15888888' && edits().length === n + 1 && h.$('editNote').textContent.includes('vừa có thay đổi') && h.$('bxState').textContent.includes('S15888888'));
     act('bin'); set('efDigits', '555555'); chip('efReasons', 'Gõ nhầm số kệ');
     s.set(B7, 'S15999999', 'AN'); h.g('refreshAll()'); await tick(80);
-    check('đang mở phiếu mà dữ liệu tự tải lại thấy đổi: đóng phiếu, báo', h.$('editForm').hidden && h.$('boxNote').textContent.includes('S15999999') && s.current(B7).bin === 'S15999999');
+    check('đang mở phiếu mà dữ liệu tự tải lại thấy đổi: đóng phiếu, báo', h.$('editForm').hidden && h.$('editNote').textContent.includes('S15999999') && s.current(B7).bin === 'S15999999');
     act('bin'); set('efDigits', '66'); h.g('refreshAll()'); await tick(80);
     check('dữ liệu tự tải lại không đổi gì: giữ phiếu đang nhập dở', !h.$('editForm').hidden && h.$('efDigits').value === '66');
 
@@ -285,10 +285,10 @@ const visible = (h) => ['pgProgress', 'pgBox', 'viewStaff', 'viewEmp', 'pgFile']
     check('mở thùng khác khi đang lưu: phiếu của thùng mới không bị đóng, nút không kẹt', !h.$('editForm').hidden && h.$('efSave').textContent === 'Lưu thay đổi' && h.$('bxId').textContent === A40);
     set('efDigits', '777777'); chip('efReasons', 'Gõ nhầm số kệ');
     s.down = true; await save();
-    check('mất mạng khi lưu: nói rõ là chưa biết đã sửa hay chưa', h.$('boxNote').textContent.includes('Mất kết nối') && h.$('boxActs').hidden && h.$('bxLog').textContent.includes('chưa tải được'));
+    check('mất mạng khi lưu: nói rõ là chưa biết đã sửa hay chưa', h.$('editNote').textContent.includes('Mất kết nối') && h.$('boxActs').hidden && h.$('bxLog').textContent.includes('chưa tải được'));
     s.down = false; s.logBroken = true;
     await openIt(A40); act('bin'); set('efDigits', '777777'); chip('efReasons', 'Gõ nhầm số kệ'); await save();
-    check('sửa được nhưng chưa ghi nhật ký: cảnh báo', h.$('boxNote').textContent.includes('chưa ghi được nhật ký'));
+    check('sửa được nhưng chưa ghi nhật ký: cảnh báo', h.$('editNote').textContent.includes('chưa ghi được nhật ký'));
 
     await go(h, 'thung/KHONGCO');
     check('địa chỉ thùng không có: báo rõ, không có nút sửa', h.$('bxMeta').textContent.includes('không có trong đợt hàng') && h.$('boxActs').hidden);

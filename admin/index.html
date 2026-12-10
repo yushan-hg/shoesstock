@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#334155">
   <meta name="robots" content="noindex, nofollow">
   <title>Quản Trị Kho</title>
-  <link rel="stylesheet" href="../app.css?v=33de9418">
+  <link rel="stylesheet" href="../app.css?v=da5bc81b">
 </head>
 <body data-page="admin">
 
@@ -56,6 +56,7 @@
 
     <!-- TÌM & SỬA THÙNG -->
     <section id="pgBox" hidden>
+      <div class="hint" id="editNote" role="status" hidden></div>
       <div id="boxFind">
         <div class="miss-title">Tìm &amp; sửa thùng</div>
         <div class="scan-field" style="margin-top: 12px">
@@ -63,11 +64,15 @@
                  autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search">
         </div>
         <div id="findList"></div>
+        <div id="findStart">
+          <button class="act bk-open" onclick="window.location.hash = 'doi-khu'"><b>Đổi khu cả loạt ›</b><small>Nhân viên quên đổi khu, nhiều thùng ghi nhầm S10, S15 hoặc L10</small></button>
+          <div class="grp-head"><span>Các lần sửa gần đây</span></div>
+          <div id="recentList"></div>
+        </div>
       </div>
 
       <div id="boxDetail" hidden>
         <button class="back" onclick="window.location.hash = 'thung'">‹ Tìm thùng khác</button>
-        <div class="hint" id="boxNote" role="status" hidden></div>
         <div class="box-grid">
           <div class="box-card">
             <div class="box-id" id="bxId"></div>
@@ -124,6 +129,55 @@
           </div>
         </div>
       </div>
+    </section>
+
+    <!-- ĐỔI KHU CẢ LOẠT -->
+    <section id="pgBulk" hidden>
+      <button class="back" id="bkBack" onclick="bulkBack()">‹ Sửa thùng</button>
+      <div class="hint warnbar" id="bkNote" role="status" hidden></div>
+
+      <div id="bkPick">
+        <div class="miss-title">Đổi khu cả loạt</div>
+        <div class="miss-sub">Dùng khi nhân viên quên đổi khu. Chỉ đổi 3 ký tự đầu, 6 số phía sau giữ nguyên.</div>
+        <div class="bk-filters">
+          <span class="eyebrow">Đang ghi sai ở khu</span>
+          <div class="emp-grid" id="bkFrom"></div>
+          <div id="bkFilters" hidden>
+            <span class="eyebrow">Người lên kệ</span>
+            <div class="emp-grid" id="bkWho"></div>
+            <div id="bkDayBox">
+              <span class="eyebrow">Ngày lên kệ</span>
+              <div class="emp-grid" id="bkDay"></div>
+            </div>
+            <div class="bk-times">
+              <label><span class="eyebrow">Từ giờ</span><input type="time" id="bkFromTime" class="setup-name"></label>
+              <label><span class="eyebrow">Đến giờ</span><input type="time" id="bkToTime" class="setup-name"></label>
+            </div>
+          </div>
+        </div>
+        <div class="grp-head" id="bkHead" hidden><span id="bkCount"></span><button class="undo-btn" id="bkAll" onclick="pickAll()">Chọn tất cả</button></div>
+        <div id="bkList"></div>
+        <div class="bk-bar" id="bkBar" hidden><button class="cta" id="bkNext" onclick="bulkNext()"></button></div>
+      </div>
+
+      <form class="edit-form" id="bkForm" hidden>
+        <h2 id="bkTitle"></h2>
+        <span class="eyebrow">Khu đúng</span>
+        <div class="emp-grid" id="bkTo"></div>
+        <span class="eyebrow">Lý do</span>
+        <div class="emp-grid" id="bkReasons"></div>
+        <input id="bkReason" class="setup-name ef-reason" type="text" maxlength="200" placeholder="Hoặc ghi lý do khác…" autocomplete="off" aria-label="Lý do khác">
+        <span class="eyebrow">Tính lỗi cho</span>
+        <div class="emp-grid" id="bkBlame"></div>
+        <div class="foot-note" id="bkBlameNote">Cả loạt chỉ tính 1 lần sai cho mỗi người.</div>
+        <span class="eyebrow">Xem trước</span>
+        <div class="sku-list bk-preview" id="bkPreview"></div>
+        <div class="login-err" id="bkErr" role="alert" hidden></div>
+        <div class="dlg-actions">
+          <button class="btn btn-ghost" type="button" onclick="bulkBack()">Quay lại</button>
+          <button class="btn btn-primary" type="submit" id="bkSave" disabled></button>
+        </div>
+      </form>
     </section>
 
     <!-- THEO DÕI NHÂN VIÊN -->
@@ -250,7 +304,10 @@
       staff.data = null;
       $("staffList").innerHTML = "";
       boxView.seq++;
+      recent.seq++;
+      recent.edits = null;
       edit = null;
+      $("editNote").hidden = true;
       closeDialog();
       $("app").hidden = true;
       $("login").hidden = false;
@@ -273,6 +330,7 @@
         note: () => `Còn ${BOX_LIST.filter((b) => !b.bin).length} / ${BOX_LIST.length} thùng`, open: () => renderProgress() },
       { id: "thung", view: "pgBox", ic: "✏️", short: "Sửa thùng", long: "Tìm & sửa thùng",
         note: () => "Sửa kệ, bỏ lên kệ, đổi người", open: (id) => openBox(id), change: (id) => openBox(id), refresh: () => refreshBox() },
+      { id: "doi-khu", view: "pgBulk", parent: "thung", open: () => openBulk(), refresh: () => refreshBulk() },     // mở từ mục Sửa thùng
       { id: "theo-doi", view: "viewStaff", ic: "📊", short: "Theo dõi", long: "Theo dõi nhân viên",
         note: () => "Số thùng, số hộp, tốc độ", open: (who) => { staff.who = who; staff.data = null; loadStaff(); },
         change: (who) => { staff.who = who; renderStaff(); }, refresh: () => {} },
@@ -303,8 +361,8 @@
     }
 
     function renderNav() {
-      $("nav").innerHTML = PAGES.map((p) => `
-        <button class="menu-item" data-id="${p.id}"${p === page ? ` aria-current="page"` : ""}>
+      $("nav").innerHTML = PAGES.filter((p) => !p.parent).map((p) => `
+        <button class="menu-item" data-id="${p.id}"${p === page || p.id === page.parent ? ` aria-current="page"` : ""}>
           <span class="ic">${p.ic}</span>
           <span class="tx"><b><span class="short">${p.short}</span><span class="long">${p.long}</span></b><small>${esc(p.note())}</small></span>
         </button>`).join("") +
@@ -417,10 +475,11 @@
         });
     }
 
-    // Dòng nhật ký: [giờ bấm, người, thùng, số hộp, kệ cũ, kệ mới, quản lý sửa gì, tính lỗi cho, đổi sang nhân viên, lý do, số dòng]
+    // Dòng nhật ký: [giờ bấm, người, thùng, số hộp, kệ cũ, kệ mới, quản lý sửa gì, tính lỗi cho, đổi sang nhân viên, lý do, số dòng, mã lần sửa]
     // Dựng lại từng lần làm của nhân viên trong khoảng đang xem, rồi áp các lần quản lý sửa lên:
     //   - Thùng tính cho người lên kệ đầu tiên (kệ cũ trống); chuyển kệ đếm riêng.
     //   - Bỏ lên kệ: người đó mất công thùng này. Đổi người: công chuyển sang người đúng.
+    //   - Lần sửa đã hoàn tác thì coi như không có. Sửa cả loạt một lần chỉ tính 1 lần sai cho mỗi người.
     //   - Số lần sai tính vào khoảng thời gian nhân viên làm, không phải lúc quản lý sửa.
     function resolveLog(data) {
       const order = (a, b) => (a[10] || a[0]) - (b[10] || b[0]);
@@ -429,8 +488,9 @@
       const errors = {};
       const last = {};      // thùng -> lần làm gần nhất của nhân viên (null nếu ngoài khoảng đang xem)
       const credit = {};    // thùng -> lần lên kệ đang được tính công
-      data.rows.slice().sort(order).concat((data.later || []).slice().sort(order)).forEach((r) => {
-        const [at, who, box, qty, oldBin, bin, type, blame, newName] = r;
+      const counted = new Set();
+      liveLog(data.rows.slice().sort(order).concat((data.later || []).slice().sort(order))).forEach((r) => {
+        const [at, who, box, qty, oldBin, bin, type, blame, newName, , , id] = r;
         if (!type) {
           if (last[box]) last[box].after.push(r);
           const ev = inRange.has(r) ? { at: at, who: who, box: box, qty: qty, oldBin: oldBin, bin: bin, counted: !oldBin, after: [], wrong: false, from: "" } : null;
@@ -443,7 +503,9 @@
         if (!ev) return;
         ev.after.push(r);
         if (blame) {
-          errors[blame] = (errors[blame] || 0) + 1;
+          const key = id ? id + "|" + blame : r;
+          if (!counted.has(key)) errors[blame] = (errors[blame] || 0) + 1;
+          counted.add(key);
           if (blame === ev.who) ev.wrong = true;
         }
         if (type === "Bỏ lên kệ" && credit[box]) { credit[box].counted = false; credit[box] = null; }
@@ -612,16 +674,17 @@
       boxView.error = "";
       boxView.seq++;
       edit = null;
-      $("boxNote").hidden = true;
+      if (!keepNote) $("editNote").hidden = true;
+      keepNote = false;
       $("boxFind").hidden = !!boxView.id;
       $("boxDetail").hidden = !boxView.id;
       if (boxView.id) { renderBox(); loadBox(); }
-      else { renderFind(); $("findInput").focus(); }
+      else { renderFind(); loadRecent(); $("findInput").focus(); }
     }
 
     // Dữ liệu đợt hàng vừa tự tải lại: cập nhật danh sách tìm; thùng đang mở thì đã có lịch sử riêng
     function refreshBox() {
-      if (!boxView.id) return renderFind();
+      if (!boxView.id) { renderFind(); loadRecent(); return; }
       if (boxView.saving) return;
       const b = BOX_MAP[boxView.id];
       const moved = edit && edit.other && (BOX_MAP[edit.other] || {}).bin !== edit.otherBin;
@@ -629,7 +692,7 @@
         const id = moved ? edit.other : boxView.id;
         const now = BOX_MAP[id];
         edit = null;
-        boxNote(`⚠️ Thùng ${id} vừa có thay đổi${now ? `, đang ở kệ ${now.bin || "(trống)"}` : ""}. Xem lại rồi sửa.`, true);
+        editNote(`⚠️ Thùng ${id} vừa có thay đổi${now ? `, đang ở kệ ${now.bin || "(trống)"}` : ""}. Xem lại rồi sửa.`, true);
         loadBox();
       }
       if (!edit) renderBox();
@@ -656,6 +719,7 @@
               ${b.bin ? `<span class="pill pill-done">${esc(b.bin)}</span>` : `<span class="pill pill-empty">Chưa lên kệ</span>`}
             </button>`).join("")}</div>`;
       $("findList").querySelectorAll(".row").forEach((el) => { el.onclick = () => goBox(el.dataset.id); });
+      renderRecent();
     }
 
     function goBox(id) {
@@ -712,14 +776,20 @@
       $("boxActs").hidden = !!edit || !b || !b.bin || !d;
       $("editForm").hidden = !edit;
       $("bxLogCount").textContent = d && d.log ? `${d.log.length} lần` : "";
+      const live = d && d.log ? liveLog(d.log) : [];
+      const top = live[live.length - 1];
+      live.undoable = top && top[6] && top[11] && top[0] >= (d.importAt || 0) ? top : null;
       $("bxLog").innerHTML = boxView.error ? `<div class="hint err">${esc(boxView.error)}</div>`
         : !d ? `<div class="hint">Đang tải lịch sử…</div>`
         : !d.log || !d.log.length ? `<div class="hint">Nhật ký chưa có lần nào của thùng này.</div>`
-        : `<div class="staff-log">${d.log.slice().reverse().map(historyRow).join("")}</div>`;
+        : `<div class="staff-log">${d.log.slice().reverse().map((r) => historyRow(r, live)).join("")}</div>`;
+      $("bxLog").querySelectorAll(".undo-btn").forEach((el) => { el.onclick = () => askUndo(el.dataset.id, el.dataset.t, el.dataset.t === "Đổi chỗ" ? 2 : 1, 0, boxView.id); });
     }
 
-    function historyRow([at, who, , , oldBin, bin, type, blame, newName, reason]) {
+    function historyRow(r, live) {
+      const [at, who, , , oldBin, bin, type, blame, newName, reason, , id] = r;
       const what = !type ? (oldBin ? `chuyển kệ từ ${oldBin}` : "lên kệ")
+        : type === "Hoàn tác" ? `hoàn tác lần “${reason}”`
         : type === "Bỏ lên kệ" ? `bỏ lên kệ (đang ở ${oldBin})`
         : type === "Đổi người" ? `đổi người lên kệ thành ${newName}`
         : oldBin === bin ? "gom các dòng về một kệ"
@@ -729,7 +799,9 @@
           <span class="log-time">${hhmm(at)}<br>${ddmm(dayOf(at))}</span>
           <span class="log-main">${esc(who)}
             <small>${esc(what)}</small>
-            ${type ? `<small class="warn">Lý do: ${esc(reason)}${blame ? ` · tính lỗi cho ${esc(blame)}` : ""}</small>` : ""}
+            ${type && type !== "Hoàn tác" ? `<small class="warn">Lý do: ${esc(reason)}${blame ? ` · tính lỗi cho ${esc(blame)}` : ""}</small>` : ""}
+            ${type && type !== "Hoàn tác" && !live.includes(r) ? `<small>Đã hoàn tác</small>` : ""}
+            ${r === live.undoable ? `<button class="undo-btn" data-id="${esc(id)}" data-t="${esc(type)}">Hoàn tác</button>` : ""}
           </span>
           <span class="log-bin">${esc(bin || "—")}</span>
         </div>`;
@@ -741,7 +813,7 @@
       const area = Object.values(AREAS).find((a) => b.bin.toUpperCase().startsWith(a.prefix)) || AREAS[1];
       const log = (boxView.data && boxView.data.log) || [];
       // Kệ đang ghi do quản lý đặt lần trước thì đây là sửa lại của quản lý, mặc định không tính lỗi cho nhân viên nữa
-      const lastPut = log.filter((r) => r[6] !== "Đổi người").pop();
+      const lastPut = liveLog(log).filter((r) => r[6] !== "Đổi người").pop();
       const managerLast = !!lastPut && !!lastPut[6];
       edit = { type: type, bin: b.bin, operator: b.operator, area: area.prefix, other: "", otherBin: "", name: "", reason: EDITS[type].reasons.length === 1 ? EDITS[type].reasons[0] : "",
                blame: type === "operator" || managerLast ? "" : cleanName(b.operator) };
@@ -752,7 +824,7 @@
       $("efPeople").hidden = type !== "operator";
       $("efBlameBox").hidden = type === "operator";
       $("efName").hidden = employees.length > 0;
-      $("boxNote").hidden = true;
+      $("editNote").hidden = true;
       $("efErr").hidden = true;
       renderBox();
       renderEdit();
@@ -862,12 +934,13 @@
           }
           if (res.success) {
             edit = null;
-            boxNote(res.logged ? "✅ Đã sửa và ghi vào nhật ký." : "⚠️ Đã sửa trên Sheet, nhưng chưa ghi được nhật ký nên thống kê chưa tính lần sửa này.", !res.logged);
+            editNote(res.logged ? "✅ Đã sửa và ghi vào nhật ký." : "⚠️ Đã sửa trên Sheet, nhưng chưa ghi được nhật ký nên thống kê chưa tính lần sửa này.", !res.logged,
+              { id: res.id, title: EDITS[req.type].title, count: res.other ? 2 : 1 });
             renderBox();
             loadBox();
           } else if (res.conflict) {
             edit = null;
-            boxNote("⚠️ " + res.message, true);
+            editNote("⚠️ " + res.message, true);
             renderBox();
             loadBox();
           } else editError(/Action không hợp lệ/.test(res.message || "") ? OLD_SERVER_MSG : (res.message || "Không lưu được"));
@@ -880,7 +953,7 @@
             return;
           }
           edit = null;
-          boxNote("⚠️ Mất kết nối khi đang lưu. Xem lịch sử bên dưới để biết đã sửa được chưa.", true);
+          editNote("⚠️ Mất kết nối khi đang lưu. Xem lịch sử bên dưới để biết đã sửa được chưa.", true);
           boxView.data = null;
           renderBox();
           loadBox();
@@ -893,11 +966,330 @@
       updateEdit();
     }
 
-    function boxNote(text, warn) {
-      $("boxNote").textContent = text;
-      $("boxNote").className = "hint " + (warn ? "warnbar" : "okbar");
-      $("boxNote").hidden = false;
+    // ---------- LẦN SỬA GẦN ĐÂY, HOÀN TÁC ----------
+    const recent = { edits: null, error: "", seq: 0 };
+    let undoing = false;
+
+    function loadRecent() {
+      const seq = ++recent.seq;
+      callApi("recentEdits", { pin: pin })
+        .then((res) => {
+          if (seq !== recent.seq || pinRejected(res)) return;
+          recent.error = res.success ? "" : /Action không hợp lệ/.test(res.message || "") ? OLD_SERVER_MSG : (res.message || "Không tải được");
+          if (res.success) recent.edits = res.edits;
+          renderRecent();
+        })
+        .catch(() => {
+          if (seq !== recent.seq) return;
+          recent.error = "Mất kết nối, chưa tải được các lần sửa gần đây.";
+          renderRecent();
+        });
+    }
+
+    function editTitle(e) {
+      const name = { "Sửa kệ": "Sửa kệ", "Bỏ lên kệ": "Bỏ lên kệ", "Đổi chỗ": "Đổi chỗ 2 thùng", "Đổi người": "Đổi người" }[e.type] || e.type;
+      return e.count > 1 && e.type === "Sửa kệ" ? `Sửa kệ ${e.count} thùng` : name;
+    }
+
+    function renderRecent() {
+      const idle = !$("findInput").value.trim();
+      $("findStart").hidden = !idle;
+      if (!idle) return;
+      const list = recent.edits || [];
+      $("recentList").innerHTML =
+        (recent.error ? `<div class="hint err">${esc(recent.error)}</div>`
+          : !recent.edits ? `<div class="hint">Đang tải…</div>`
+          : !list.length ? `<div class="hint">Đợt hàng này chưa có lần sửa nào.</div>` : "") +
+        (list.length ? `<div class="staff-log">${list.map((e) => `
+          <div class="log-row">
+            <span class="log-time">${hhmm(e.at)}<br>${ddmm(dayOf(e.at))}</span>
+            <span class="log-main">${esc(editTitle(e))}
+              ${e.boxes.slice(0, 2).map(([id, from, to, was, now]) => `<small>${esc(id)}: ${esc(now ? was || "?" : from)} → ${esc(now || to || "chưa lên kệ")}</small>`).join("")}
+              ${e.count > 2 ? `<small>và ${e.count - 2} thùng khác</small>` : ""}
+              <small class="warn">Lý do: ${esc(e.reason)}</small>
+            </span>
+            ${e.can ? `<button class="undo-btn" data-id="${esc(e.id)}">Hoàn tác</button>`
+              : `<span class="undo-off">${e.undone ? "Đã hoàn tác" : e.id ? "Đã đổi tiếp" : ""}</span>`}
+          </div>`).join("")}</div>` : "");
+      $("recentList").querySelectorAll(".undo-btn").forEach((el) => {
+        el.onclick = () => {
+          const e = list.find((x) => x.id === el.dataset.id);
+          askUndo(e.id, editTitle(e), e.can, e.count - e.can);
+        };
+      });
+    }
+
+    // boxId: chỉ hoàn tác riêng thùng đó, không phải cả loạt
+    function askUndo(id, title, count, rest, boxId) {
+      if (undoing) return;
+      confirmDlg("Hoàn tác lần sửa này?",
+        `${title}: ${boxId && count === 1 ? "thùng " + boxId : count + " thùng"} sẽ trở lại như trước khi sửa.` + (rest > 0 ? `\n${rest} thùng còn lại đã hoàn tác hoặc đã có thay đổi sau đó nên giữ nguyên.` : ""),
+        "↩️", "Hoàn tác", () => undoEdit(id, boxId));
+    }
+
+    function undoEdit(id, boxId) {
+      if (undoing) return;
+      undoing = true;
+      editNote("Đang hoàn tác…");
+      callApi("adminUndo", { pin: pin, id: id, boxId: boxId || "" })
+        .then((res) => {
+          undoing = false;
+          if (pinRejected(res)) return;
+          (res.boxes || []).forEach(applyBox);
+          if (res.success) {
+            editNote(`✅ Đã hoàn tác ${res.count} thùng.${skippedText(res.skipped)}` +
+              (res.logged ? "" : " ⚠️ Chưa ghi được nhật ký nên thống kê chưa tính lần hoàn tác này."), !res.logged || res.skipped.length > 0);
+          } else editNote("⚠️ " + (/Action không hợp lệ/.test(res.message || "") ? OLD_SERVER_MSG : (res.message || "Không hoàn tác được.")), true);
+          afterEdit();
+        })
+        .catch(() => {
+          undoing = false;
+          editNote("⚠️ Mất kết nối khi đang hoàn tác. Xem lại danh sách để biết đã hoàn tác được chưa.", true);
+          loadData();
+          afterEdit();
+        });
+    }
+
+    function skippedText(skipped) {
+      if (!skipped || !skipped.length) return "";
+      return ` Bỏ qua ${skipped.length} thùng: ` + skipped.slice(0, 5).map((x) => `${x.boxId} ${x.message}`).join("; ") + (skipped.length > 5 ? "; …" : ".");
+    }
+
+    // Vẽ lại sau khi sửa hoặc hoàn tác, dù đang mở một thùng hay danh sách
+    function afterEdit() {
+      renderNav();
+      if (page.view !== "pgBox") return;
+      if (boxView.id) { if (!edit) renderBox(); loadBox(); }
+      else { renderFind(); loadRecent(); }
+    }
+
+    let keepNote = false;     // thông báo đặt từ mục khác: giữ lại khi vừa chuyển sang mục Sửa thùng
+
+    // undo: { id, title, count } thì kèm nút Hoàn tác ngay trong thông báo
+    function editNote(text, warn, undo) {
+      const el = $("editNote");
+      el.textContent = text;
+      el.className = "hint " + (warn ? "warnbar" : "okbar");
+      el.hidden = false;
+      if (undo && undo.id) {
+        const b = document.createElement("button");
+        b.className = "undo-btn";
+        b.textContent = "Hoàn tác";
+        b.onclick = () => askUndo(undo.id, undo.title, undo.count, 0);
+        el.append(" ", b);
+      }
+      keepNote = page.view !== "pgBox";
+      if (!keepNote) window.scrollTo(0, 0);
+    }
+
+    // Nhật ký của một thùng, bỏ các lần sửa đã hoàn tác và chính dòng hoàn tác
+    function liveLog(log) {
+      const undone = new Set(log.filter((r) => r[6] === "Hoàn tác").map((r) => r[11] + "|" + r[2]));
+      return log.filter((r) => r[6] !== "Hoàn tác" && !(r[6] && r[11] && undone.has(r[11] + "|" + r[2])));
+    }
+
+    // ---------- ĐỔI KHU CẢ LOẠT ----------
+    const BULK_MAX = 500;
+    // picked: mã thùng -> kệ lúc tích chọn; step: pick (chọn thùng) hoặc form (chọn khu đúng, lý do)
+    const bulk = { from: "", who: "", day: "", step: "pick", picked: new Map(), to: "", reason: "", blame: true, saving: false };
+
+    function openBulk() {
+      Object.assign(bulk, { from: "", who: "", day: "", step: "pick", to: "", reason: "Chọn nhầm khu", blame: true });
+      bulk.picked.clear();
+      $("bkFromTime").value = $("bkToTime").value = $("bkReason").value = "";
+      $("bkErr").hidden = $("bkNote").hidden = true;
+      renderBulk();
+    }
+
+    // "09:30 10/12" -> { day: "10/12", time: "09:30", key } để lọc và xếp theo giờ lên kệ
+    function liftedAt(b) {
+      const m = /^(\d\d:\d\d) (\d\d)\/(\d\d)$/.exec(b.updatedTime || "");
+      if (!m) return { day: "", time: "", key: "" };
+      // Sheet không ghi năm trong chuỗi này: ngày nằm sau hôm nay là của năm ngoái (đợt hàng qua Tết dương)
+      const today = dayOf(Date.now()).slice(5);
+      const md = `${m[3]}-${m[2]}`;
+      return { day: `${Number(m[2])}/${Number(m[3])}`, time: m[1], key: `${md > today ? 0 : 1}-${md} ${m[1]}` };
+    }
+
+    const areaOf = (b) => b.bin.slice(0, 3).toUpperCase();
+
+    // Thùng sửa hàng loạt được: kệ đúng định dạng, các dòng không lệch nhau. Thùng khác thì sửa riêng.
+    const bulkable = () => BOX_LIST.filter((b) => b.bin && BIN_RE.test(b.bin) && !b.mixed);
+
+    function bulkMatches() {
+      if (!bulk.from) return [];
+      const t1 = $("bkFromTime").value, t2 = $("bkToTime").value;
+      return bulkable().filter((b) => {
+        if (areaOf(b) !== bulk.from || (bulk.who && cleanName(b.operator) !== bulk.who)) return false;
+        const at = liftedAt(b);
+        return (!bulk.day || at.day === bulk.day) && (!t1 || (at.time && at.time >= t1)) && (!t2 || (at.time && at.time <= t2));
+      }).map((b) => [liftedAt(b).key, b]).sort((x, y) => x[0].localeCompare(y[0]) || byBoxId(x[1], y[1])).map((x) => x[1]);
+    }
+
+    function countBy(list, key) {
+      const n = new Map();
+      list.forEach((b) => { const k = key(b); if (k) n.set(k, (n.get(k) || 0) + 1); });
+      return n;
+    }
+
+    function bulkChips(id, options, current, onPick) {
+      $(id).innerHTML = options.map(([v, label]) =>
+        `<button type="button" class="emp-btn${v === current ? " on" : ""}" aria-pressed="${v === current}" data-v="${esc(v)}">${esc(label)}</button>`).join("");
+      $(id).querySelectorAll(".emp-btn").forEach((el) => { el.onclick = () => { onPick(el.dataset.v); renderBulk(); }; });
+    }
+
+    function renderBulk() {
+      const form = bulk.step === "form";
+      $("bkPick").hidden = form;
+      $("bkForm").hidden = !form;
+      $("bkBack").textContent = form ? "‹ Chọn lại thùng" : "‹ Sửa thùng";
+      if (form) renderBulkForm(); else renderBulkPick();
+    }
+
+    function renderBulkPick() {
+      const all = bulkable();
+      const areas = countBy(all, areaOf);
+      bulkChips("bkFrom", Object.values(AREAS).map((a) => [a.prefix, `${a.prefix} · ${a.name} (${areas.get(a.prefix) || 0})`]), bulk.from,
+        (v) => { bulk.from = v; bulk.who = bulk.day = ""; });
+      $("bkFilters").hidden = !bulk.from;
+      const inArea = all.filter((b) => areaOf(b) === bulk.from);
+      const who = countBy(inArea, (b) => cleanName(b.operator));
+      bulkChips("bkWho", [["", "Tất cả"]].concat([...who].sort((a, b) => b[1] - a[1]).map(([n, c]) => [n, `${n} (${c})`])), bulk.who, (v) => { bulk.who = v; });
+      const days = [...countBy(inArea.filter((b) => !bulk.who || cleanName(b.operator) === bulk.who), (b) => liftedAt(b).day)];
+      $("bkDayBox").hidden = days.length < 2 && !bulk.day;
+      bulkChips("bkDay", [["", "Mọi ngày"]].concat(days.map(([d, c]) => [d, `${d} (${c})`])), bulk.day, (v) => { bulk.day = v; });
+
+      const list = bulkMatches();
+      // Thùng không còn trong danh sách đang lọc thì bỏ chọn, để không sửa thùng đang không nhìn thấy
+      const shown = new Set(list.map((b) => b.boxId));
+      [...bulk.picked.keys()].forEach((id) => { if (!shown.has(id)) bulk.picked.delete(id); });
+
+      $("bkHead").hidden = !list.length;
+      $("bkList").innerHTML = !bulk.from ? ""
+        : !list.length ? `<div class="hint">Không có thùng nào khớp.</div>`
+        : `<div class="results">${list.map((b) => `
+            <button class="row pick" role="checkbox" aria-checked="${bulk.picked.has(b.boxId)}" data-id="${esc(b.boxId)}">
+              <span class="tick" aria-hidden="true"></span>
+              <span class="row-main">
+                <span class="row-id">${esc(b.boxId)}</span>
+                <span class="row-meta">${esc(b.operator || "?")} · ${esc(b.updatedTime)}</span>
+              </span>
+              <span class="pill pill-done">${esc(b.bin)}</span>
+            </button>`).join("")}</div>`;
+      $("bkList").querySelectorAll(".pick").forEach((el) => {
+        el.onclick = () => {
+          const id = el.dataset.id;
+          if (bulk.picked.has(id)) bulk.picked.delete(id); else bulk.picked.set(id, BOX_MAP[id].bin);
+          el.setAttribute("aria-checked", bulk.picked.has(id));
+          renderBulkBar();
+        };
+      });
+      renderBulkBar();
+    }
+
+    function renderBulkBar() {
+      const total = $("bkList").querySelectorAll(".pick").length;
+      const n = bulk.picked.size;
+      $("bkCount").textContent = `${total} thùng`;
+      $("bkAll").textContent = n === total ? "Bỏ chọn tất cả" : "Chọn tất cả";
+      $("bkBar").hidden = !n;
+      $("bkNext").textContent = n > BULK_MAX ? `Mỗi lần tối đa ${BULK_MAX} thùng` : `Đổi khu ${n} thùng ›`;
+      $("bkNext").disabled = n > BULK_MAX;
+    }
+
+    function pickAll() {
+      const list = bulkMatches();
+      if (bulk.picked.size === list.length) bulk.picked.clear();
+      else list.forEach((b) => { if (!bulk.picked.has(b.boxId)) bulk.picked.set(b.boxId, b.bin); });
+      renderBulkPick();
+    }
+
+    function bulkNext() {
+      const others = Object.values(AREAS).filter((a) => a.prefix !== bulk.from);
+      bulk.step = "form";
+      bulk.to = others.length === 1 ? others[0].prefix : "";
+      $("bkNote").hidden = $("bkErr").hidden = true;
+      renderBulk();
       window.scrollTo(0, 0);
+    }
+
+    function bulkBack() {
+      if (bulk.step === "form") { if (!bulk.saving) { bulk.step = "pick"; renderBulk(); window.scrollTo(0, 0); } }
+      else window.location.hash = "thung";
+    }
+
+    function renderBulkForm() {
+      const n = bulk.picked.size;
+      const names = [...new Set([...bulk.picked.keys()].map((id) => cleanName((BOX_MAP[id] || {}).operator)).filter(Boolean))];
+      const ownReason = $("bkReason").value.replace(/\s+/g, " ").trim();
+      const reason = ownReason || bulk.reason;
+      $("bkTitle").textContent = `Đổi khu ${n} thùng`;
+      bulkChips("bkTo", Object.values(AREAS).filter((a) => a.prefix !== bulk.from).map((a) => [a.prefix, `${a.prefix} · ${a.name}`]), bulk.to, (v) => { bulk.to = v; });
+      bulkChips("bkReasons", [["Chọn nhầm khu", "Chọn nhầm khu"], ["Dồn kệ", "Dồn kệ"]], ownReason ? "" : bulk.reason, (v) => {
+        bulk.reason = v;
+        $("bkReason").value = "";
+        bulk.blame = !NOT_A_MISTAKE.includes(v);
+      });
+      bulkChips("bkBlame", [["1", names.length > 3 ? `Người lên kệ (${names.length} người)` : names.join(", ") || "Người lên kệ"], ["", "Không tính lỗi"]], bulk.blame ? "1" : "", (v) => { bulk.blame = !!v; });
+      $("bkBlameNote").hidden = !bulk.blame;
+      $("bkPreview").innerHTML = [...bulk.picked].map(([id, bin]) =>
+        `<div class="sku"><span>${esc(id)}</span><b>${esc(bin)} → ${bulk.to ? esc(bulk.to + bin.slice(3)) : "?"}</b></div>`).join("");
+      $("bkSave").disabled = !n || !bulk.to || !reason || bulk.saving;
+      $("bkSave").textContent = bulk.saving ? "Đang lưu…" : !bulk.to ? "Chọn khu đúng" : !reason ? "Chọn hoặc ghi lý do" : `Đổi ${n} thùng sang ${bulk.to}`;
+    }
+
+    // Dữ liệu tự tải lại: thùng nào nhân viên vừa đổi thì bỏ chọn và báo
+    function refreshBulk() {
+      if (bulk.saving) return;
+      const gone = [...bulk.picked].filter(([id, bin]) => !BOX_MAP[id] || BOX_MAP[id].bin !== bin || BOX_MAP[id].mixed).map(([id]) => id);
+      gone.forEach((id) => bulk.picked.delete(id));
+      if (gone.length) bulkNote(`⚠️ Đã bỏ chọn ${gone.length} thùng vừa có thay đổi: ${gone.slice(0, 5).join(", ")}${gone.length > 5 ? "…" : ""}`);
+      if (bulk.step === "form" && !bulk.picked.size) bulk.step = "pick";
+      renderBulk();
+    }
+
+    function bulkNote(text) {
+      $("bkNote").textContent = text;
+      $("bkNote").hidden = false;
+    }
+
+    function saveBulk() {
+      if ($("bkSave").disabled || bulk.saving) return;
+      const req = {
+        pin: pin, prefix: bulk.to, reason: $("bkReason").value.replace(/\s+/g, " ").trim() || bulk.reason, blame: bulk.blame,
+        items: [...bulk.picked].map(([id, bin]) => ({ boxId: id, expectBin: bin }))
+      };
+      bulk.saving = true;
+      $("bkErr").hidden = true;
+      renderBulkForm();
+      callApi("adminBulk", req)
+        .then((res) => {
+          bulk.saving = false;
+          if (pinRejected(res)) return;
+          (res.boxes || []).forEach(applyBox);
+          const here = page.view === "pgBulk";
+          if (!res.success) {
+            if (!here) { editNote("⚠️ Đổi khu cả loạt chưa được: " + res.message, true); return; }
+            $("bkErr").textContent = (/Action không hợp lệ/.test(res.message || "") ? OLD_SERVER_MSG : (res.message || "Không lưu được")) + skippedText(res.skipped);
+            $("bkErr").hidden = false;
+            refreshBulk();
+            return;
+          }
+          bulk.picked.clear();
+          if (here) window.location.hash = "thung";
+          editNote(`✅ Đã đổi ${res.count} thùng sang ${req.prefix}.${skippedText(res.skipped)}` +
+            (res.logged ? "" : " ⚠️ Chưa ghi được nhật ký nên thống kê chưa tính lần sửa này."), !res.logged || res.skipped.length > 0,
+            { id: res.id, title: `Sửa kệ ${res.count} thùng`, count: res.count });
+          if (!here) afterEdit();
+        })
+        .catch(() => {
+          // Không rõ lệnh đã tới server chưa: xem lại danh sách lần sửa gần đây rồi mới sửa tiếp
+          bulk.saving = false;
+          bulk.picked.clear();
+          editNote("⚠️ Mất kết nối khi đang lưu. Xem các lần sửa gần đây bên dưới để biết đã đổi được chưa.", true);
+          loadData();
+          if (page.view === "pgBulk") window.location.hash = "thung"; else afterEdit();
+        });
     }
 
     // ---------- DANH SÁCH NHÂN VIÊN ----------
@@ -1187,16 +1579,20 @@
         if (e.key === "Enter" && first) goBox(first.dataset.id);
       });
       $("boxActs").querySelectorAll(".act").forEach((el) => { el.onclick = () => openEdit(el.dataset.t); });
+      $("bkForm").addEventListener("submit", (e) => { e.preventDefault(); saveBulk(); });
+      $("bkReason").addEventListener("input", renderBulkForm);
+      ["bkFromTime", "bkToTime"].forEach((id) => $(id).addEventListener("input", renderBulkPick));
       $("editForm").addEventListener("submit", (e) => { e.preventDefault(); saveEdit(); });
       $("efDigits").addEventListener("input", onEditDigits);
       $("efOther").addEventListener("input", () => { edit.other = ""; renderEdit(); });
       $("efName").addEventListener("input", updateEdit);
       $("efReason").addEventListener("input", renderEdit);
       window.addEventListener("hashchange", route);
-      window.addEventListener("beforeunload", (e) => { if (busy || empDirty || boxView.saving) { e.preventDefault(); e.returnValue = ""; } });
+      window.addEventListener("beforeunload", (e) => { if (busy || empDirty || boxView.saving || bulk.saving || undoing) { e.preventDefault(); e.returnValue = ""; } });
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape" && !escapeDialog() && pin) {
           if (edit) closeEdit();
+          else if (page.view === "pgBulk") bulkBack();
           else if (pageArg) window.location.hash = page.id;
         }
       });

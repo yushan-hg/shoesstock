@@ -75,10 +75,12 @@ Số liệu lấy từ sheet **Nhật ký**, Apps Script tự tạo ở lần l�
 
 Trang quản trị → **Sửa thùng**: tìm theo mã thùng hoặc vị trí kệ, xem lịch sử, rồi sửa vị trí kệ, bỏ lên kệ, đổi chỗ 2 thùng hoặc đổi người lên kệ.
 
-- Dòng cũ trong Nhật ký không bị sửa hay xoá. Mỗi lần sửa thêm dòng mới tên **QUẢN LÝ**, kèm lý do và tính lỗi cho ai (4 cột cuối).
+- Dòng cũ trong Nhật ký không bị sửa hay xoá. Mỗi lần sửa thêm dòng mới tên **QUẢN LÝ**, kèm lý do và tính lỗi cho ai (các cột từ **Quản lý sửa**).
 - Thống kê tự tính lại: bỏ lên kệ thì người đó không được tính thùng ấy; đổi người thì công chuyển sang người đúng.
 - **Lần sai** tính vào ngày nhân viên làm, không phải ngày quản lý sửa.
 - Nếu nhân viên vừa đổi thùng đó thì lần sửa bị từ chối, không ghi đè.
+- **Đổi khu cả loạt**: lọc theo khu, người, ngày, giờ rồi tích chọn. Chỉ đổi 3 ký tự đầu. Thùng vừa bị đổi thì bỏ qua, các thùng còn lại vẫn sửa. Cả loạt tính 1 lần sai cho mỗi người.
+- **Hoàn tác**: trả lại kệ, người, giờ như trước khi sửa. Chỉ hoàn tác được khi thùng chưa có thay đổi nào sau lần sửa đó và chưa nạp file mới. Hoàn tác rồi thì thống kê coi như chưa từng sửa.
 
 ## Chạy bài thử
 

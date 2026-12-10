@@ -1,38 +1,6 @@
 // Chạy thử apps-script/Code.gs với Google Sheet giả (không đụng Sheet thật)
 // Chạy: node tests/server.test.js
-const fs = require('fs');
-const path = require('path');
-const vm = require('vm');
-const code = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
-
-function makeSheet(rows, gid = 0) {
-  const data = rows.map(r => r.slice());
-  const stats = { reads: 0, writes: 0, cellsWritten: 0 };
-  return {
-    stats, data, maxRows: 1000, frozen: 0, maxCols: 26,
-    getMaxColumns() { return this.maxCols; },
-    insertColumnsAfter(after, n) { this.maxCols += n; },
-    getSheetId: () => gid,
-    getMaxRows() { return this.maxRows; },
-    insertRowsAfter(after, n) { this.maxRows += n; },
-    setFrozenRows(n) { this.frozen = n; },
-    getLastRow: () => data.length,
-    clear: () => { data.length = 0; },
-    appendRow: (r) => { data.push(r.slice()); },
-    getRange: (row, col, nr = 1, nc = 1) => ({
-      getValues() { stats.reads++; return data.slice(row - 1, row - 1 + nr).map(r => r.slice(col - 1, col - 1 + nc)); },
-      setValues(v) {
-        stats.writes++; stats.cellsWritten += nr * nc;
-        if (v.length !== nr || v.some(x => x.length !== nc)) throw new Error('kích thước sai');
-        v.forEach((r, i) => {
-          if (!data[row - 1 + i]) data[row - 1 + i] = ['', '', '', '', '', '', ''];
-          r.forEach((c, j) => { data[row - 1 + i][col - 1 + j] = c; });
-        });
-      },
-      setFontWeight() {}, setBackgrounds() {}, setFontColors() {}, setNumberFormat() {}
-    })
-  };
-}
+const { makeSheet, makeGas } = require('./gas');
 
 const header = ['進倉單號', '貨主單號', '料號', '數量', '儲位', '人員', '時間'];
 const sheet = makeSheet([header,
@@ -44,35 +12,8 @@ const sheet = makeSheet([header,
   ['IN4', 'BOX4', 'S6', 1, 'S15000001', 'A', '2026-10-01 02:00:00'],
 ]);
 const sheets = { '工作表1': sheet };
-const spreadsheet = {
-  getSheetByName: (n) => sheets[n] || null,
-  insertSheet: (n, i) => { sheets[n] = makeSheet([], 777); sheets[n].insertedAt = i; return sheets[n]; },
-  getNumSheets: () => Object.keys(sheets).length,
-  getId: () => 'SHEETID', getName: () => 'Kho Google Sheet'
-};
-const props = {};
-const fetches = [];
 let exportStatus = 200;
-const ctx = {
-  SpreadsheetApp: { getActiveSpreadsheet: () => spreadsheet },
-  LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
-  ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }) },
-  Utilities: {
-    formatDate: (d, tz, f) => f.length > 12 ? '2026-10-29 10:00:00' : '10:00 29/10',
-    base64Encode: (bytes) => Buffer.from(bytes).toString('base64')
-  },
-  PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; } }) },
-  ScriptApp: { getOAuthToken: () => 'TOKEN' },
-  UrlFetchApp: {
-    fetch: (url, opt) => {
-      fetches.push({ url, opt });
-      return { getResponseCode: () => exportStatus, getBlob: () => ({ getBytes: () => [80, 75, 3, 4] }) };
-    }
-  },
-  console
-};
-vm.createContext(ctx);
-vm.runInContext(code, ctx);
+const { ctx, props, fetches } = makeGas(sheets, { exportStatus: () => exportStatus });
 
 let fails = 0;
 const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (x !== '' ? '  ' + x : '')); if (!ok) fails++; };
@@ -192,7 +133,7 @@ check('nhật ký: lưu lẻ cũng ghi, tuổi âm coi như vừa bấm', log.da
 check('thống kê: cần PIN', !post({ action: 'stats', pin: '', range: 'batch' }).success);
 r = post({ action: 'stats', pin: '1234', from: t0 - 60 * MIN });
 check('thống kê: theo giờ, sắp theo lúc bấm', r.success && r.rows.length === 4 && r.rows.every((x, i) => !i || x[0] >= r.rows[i - 1][0]), j(r.rows));
-check('thống kê: dòng gọn [giờ, người, thùng, hộp, kệ cũ, kệ mới, …, số dòng]', j(r.rows[0].slice(1)) === j(['HUY', 'A1', 12, '', 'S10000001', '', '', '', '', 2]), j(r.rows[0]));
+check('thống kê: dòng gọn [giờ, người, thùng, hộp, kệ cũ, kệ mới, …, số dòng]', j(r.rows[0].slice(1)) === j(['HUY', 'A1', 12, '', 'S10000001', '', '', '', '', 2, '']), j(r.rows[0]));
 r = post({ action: 'stats', pin: '1234', from: t0 - 60 * MIN, to: t0 - 2 * MIN });
 check('thống kê ngày cũ: báo thùng bị chuyển kệ sau đó', r.rows.length === 2 && r.later.length === 1 && r.later[0][1] === 'SƠN' && r.later[0][2] === 'A1' && r.later[0][5] === 'S10000009', j(r.later));
 
@@ -225,8 +166,8 @@ check('các lần bị từ chối: Sheet và nhật ký không đổi', log.dat
 const timeBefore = sheet.data.find(x => x[1] === 'C1')[6];
 r = edit({ type: 'bin', boxId: 'c1', expectBin: 'S10000001', bin: 's15000011', blame: 'huy' });
 check('sửa kệ: ghi đủ các dòng của thùng, giữ tên và giờ của nhân viên', r.success && r.logged && row('C1') === 'S15000011/HUY S15000011/HUY' && sheet.data.find(x => x[1] === 'C1')[6] === timeBefore && row('C2') === 'S10000002/SƠN', row('C1'));
-check('sửa kệ: nhật ký thêm dòng mới ghi rõ ai sửa, sửa gì, lý do, tính lỗi cho ai', j(lastLog()[0].slice(1, 9)) === j(['QUẢN LÝ', 'C1', 'IN1', 12, 'S10000001', 'S15000011', 'S15', 'Đợt 3.xlsx']) && j(lastLog()[0].slice(10)) === j(['Sửa kệ', 'Gõ nhầm số kệ', 'HUY', '']), j(lastLog()[0]));
-check('sổ nhật ký cũ: tự thêm tiêu đề 4 cột mới', j(log.data[0].slice(10)) === j(['Quản lý sửa', 'Lý do', 'Tính lỗi cho', 'Đổi sang nhân viên']));
+check('sửa kệ: nhật ký thêm dòng mới ghi rõ ai sửa, sửa gì, lý do, tính lỗi cho ai', j(lastLog()[0].slice(1, 9)) === j(['QUẢN LÝ', 'C1', 'IN1', 12, 'S10000001', 'S15000011', 'S15', 'Đợt 3.xlsx']) && j(lastLog()[0].slice(10, 14)) === j(['Sửa kệ', 'Gõ nhầm số kệ', 'HUY', '']) && lastLog()[0][14] === r.id && lastLog()[0][15] === 'HUY' && !!lastLog()[0][16], j(lastLog()[0]));
+check('sổ nhật ký cũ: tự thêm tiêu đề các cột mới', j(log.data[0].slice(10)) === j(['Quản lý sửa', 'Lý do', 'Tính lỗi cho', 'Đổi sang nhân viên', 'Mã lần sửa', 'Nhân viên trước', 'Giờ lên kệ trước']));
 
 r = edit({ type: 'operator', boxId: 'C1', expectBin: 'S15000011', expectOperator: 'HUY', operator: 'LẠ', reason: 'Chọn nhầm tên' });
 check('đổi người: tên ngoài danh sách bị từ chối', !r.success && row('C1') === 'S15000011/HUY S15000011/HUY');
@@ -265,6 +206,71 @@ log.getLastRow = () => { throw new Error('hỏng'); };
 r = edit({ type: 'bin', boxId: 'C2', expectBin: 'S15000011', bin: 'S15000012' });
 log.getLastRow = keepLast;
 check('ghi nhật ký lỗi: vẫn sửa được kệ và báo là chưa ghi nhật ký', r.success && r.logged === false && row('C2') === 'S15000012/SƠN');
+
+// ================= Sửa hàng loạt, hoàn tác =================
+post({ action: 'import', pin: '1234', payload: { fileName: 'Đợt 4.xlsx', values: [
+  ['IN1', 'D1', 'S1', 5, ''], ['IN1', 'D1', 'S2', 1, ''], ['IN1', 'D2', 'S1', 2, ''], ['IN1', 'D3', 'S1', 3, ''], ['IN1', 'D4', 'S1', 4, ''], ['IN1', 'D1', 'S3', 1, ''], ['IN1', 'D5', 'S1', 4, '']] } });
+const lift = (boxId, bin, operator, expectBin = '') => post({ action: 'updateBatch', items: [{ boxId, bin, operator, expectBin }] }).results[0].success;
+lift('D1', 'S10000001', 'HUY'); lift('D2', 'S10000002', 'SƠN'); lift('D3', 'S10000003', 'HUY'); lift('D4', 'S15000004', 'HUY');
+const bulk = (ids, b) => post({ action: 'adminBulk', pin: '1234', prefix: 'S15', reason: 'Chọn nhầm khu', blame: true, items: ids.map(x => Array.isArray(x) ? { boxId: x[0], expectBin: x[1] } : { boxId: x, expectBin: 'S1000000' + x[1] }), ...b });
+const undo = (id, pin = '1234') => post({ action: 'adminUndo', pin, id });
+const recentE = () => post({ action: 'recentEdits', pin: '1234' }).edits;
+const whole = () => j(sheet.data);
+
+size = log.data.length; let was = whole();
+check('hàng loạt: cần PIN', [['adminBulk', { prefix: 'S15', reason: 'x', items: [{ boxId: 'D1', expectBin: 'S10000001' }] }], ['recentEdits', {}], ['adminUndo', { id: 'x' }]].every(([a, b]) => /Sai mã PIN/.test(post({ action: a, ...b }).message)));
+check('hàng loạt: thiếu lý do, sai khu, chưa chọn thùng đều bị từ chối', !bulk(['D1'], { reason: ' ' }).success && !bulk(['D1'], { prefix: 'S1' }).success && !bulk([]).success && whole() === was && log.data.length === size);
+sheet.stats.writes = 0;
+r = bulk(['D1', 'D2', 'd1', ['D3', 'S10999999'], ['D4', 'S15000004'], ['D5', ''], ['ZZ', '']]);
+check('hàng loạt: đổi khu, giữ 6 số, giữ người và giờ, ghi đủ dòng của thùng', r.success && r.count === 2 && row('D1') === 'S15000001/HUY S15000001/HUY S15000001/HUY' && row('D2') === 'S15000002/SƠN' && sheet.data[1][6] !== '', row('D1'));
+check('hàng loạt: thùng vừa bị đổi, đã đúng khu, chưa lên kệ, không có đều bỏ qua và nói lý do', r.skipped.map(x => x.boxId).join() === 'D3,D4,D5,ZZ' && row('D3') === 'S10000003/HUY' && row('D4') === 'S15000004/HUY' && row('D5') === '/' && r.skipped[0].message.includes('S10000003'), j(r.skipped));
+check('hàng loạt: các dòng liền nhau ghi một lần', sheet.stats.writes === 2, sheet.stats.writes);
+check('hàng loạt: mỗi thùng một dòng nhật ký, chung một mã, lỗi tính cho người lên thùng đó', log.data.length === size + 2 && lastLog(2).every(x => x[14] === r.id && x[10] === 'Sửa kệ') && lastLog(2).map(x => x[12]).join() === 'HUY,SƠN');
+const b1 = r.id;
+
+let e = recentE();
+check('lần sửa gần đây: gộp cả loạt thành một, chỉ trong đợt hàng này', e.length === 1 && e[0].id === b1 && e[0].count === 2 && e[0].can === 2 && e[0].undone === 0 && j(e[0].boxes[0]) === j(['D1', 'S10000001', 'S15000001', 'HUY', '']), j(e));
+
+// Một thùng trong loạt bị nhân viên chuyển tiếp
+check('(chuẩn bị) nhân viên chuyển D2', lift('D2', 'S15000022', 'AN', 'S15000002'));
+check('lần sửa gần đây: báo còn hoàn tác được mấy thùng', recentE()[0].can === 1);
+r = undo(b1);
+check('hoàn tác cả loạt: trả lại thùng chưa ai đụng, bỏ qua thùng đã chuyển tiếp', r.success && r.count === 1 && row('D1') === 'S10000001/HUY S10000001/HUY S10000001/HUY' && row('D2') === 'S15000022/AN' && r.skipped[0].boxId === 'D2');
+check('hoàn tác: thêm dòng nhật ký, không xoá dòng cũ', lastLog()[0][10] === 'Hoàn tác' && lastLog()[0][14] === b1 && log.data.filter(x => x[14] === b1).length === 3);
+size = log.data.length;
+check('hoàn tác lần nữa: từ chối, không ghi gì', !undo(b1).success && log.data.length === size && recentE()[0].undone === 1 && recentE()[0].can === 0);
+
+// Bỏ lên kệ -> hoàn tác trả lại đủ kệ, người, giờ
+was = whole();
+r = edit({ type: 'clear', boxId: 'D1', expectBin: 'S10000001', reason: 'Lên nhầm thùng' });
+check('hoàn tác bỏ lên kệ: trả lại kệ, người, giờ', row('D1') === '/ / /' && undo(r.id).success && whole() === was);
+r = edit({ type: 'operator', boxId: 'D1', expectBin: 'S10000001', expectOperator: 'HUY', operator: 'AN', reason: 'Chọn nhầm tên' });
+check('hoàn tác đổi người: trả lại tên cũ', row('D1').includes('/AN') && undo(r.id).success && whole() === was);
+
+// Sửa chồng: phải hoàn tác lần sau trước
+const e1 = edit({ type: 'bin', boxId: 'D1', expectBin: 'S10000001', bin: 'S10000011' }).id;
+const e2 = edit({ type: 'bin', boxId: 'D1', expectBin: 'S10000011', bin: 'S10000012' }).id;
+check('sửa chồng: lần trước chưa hoàn tác được', !undo(e1).success && row('D1').startsWith('S10000012'));
+check('sửa chồng: hoàn tác lần sau rồi đến lần trước', undo(e2).success && row('D1').startsWith('S10000011') && undo(e1).success && whole() === was);
+
+// Đổi chỗ: trả cả hai hoặc không trả
+r = edit({ type: 'swap', boxId: 'D1', expectBin: 'S10000001', otherId: 'D3', otherExpectBin: 'S10000003', reason: 'Lẫn 2 thùng' });
+const sw = r.id;
+lift('D3', 'S10000033', 'SƠN', 'S10000001');
+let mid = whole(); size = log.data.length;
+r = undo(sw);
+check('hoàn tác đổi chỗ: một thùng đã chuyển tiếp thì không trả thùng nào', !r.success && whole() === mid && log.data.length === size && r.message.includes('D3'));
+
+// Sửa tay trên Sheet sau lần sửa
+r = edit({ type: 'bin', boxId: 'D4', expectBin: 'S15000004', bin: 'S15000044' });
+sheet.data.find(x => x[1] === 'D4')[4] = 'S15000045';
+check('sửa tay trên Sheet sau đó: không hoàn tác đè lên', !undo(r.id).success && row('D4') === 'S15000045/HUY');
+
+// Nạp file mới có cùng mã thùng
+r = edit({ type: 'clear', boxId: 'D4', expectBin: 'S15000045', reason: 'x' });
+const old = r.id; props.IMPORT_AT = String(Date.now() + 5);
+check('đã nạp file mới: không hoàn tác sang đợt cũ, danh sách trống', !undo(old).success && row('D4') === '/' && recentE().length === 0);
+check('hoàn tác: mã lạ bị từ chối', !undo('khong-co').success && !undo('').success);
 post({ action: 'import', pin: '1234', payload: { fileName: 'Đợt 2.xlsx', values: [['IN9', 'B1', 'S1', 1, '']] } });
 
 // Nhật ký dài: đọc theo khúc từ dưới lên, dừng sớm
