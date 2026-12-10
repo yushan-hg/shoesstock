@@ -107,6 +107,51 @@
     }
     .grp-head { display: flex; justify-content: space-between; margin: 14px 2px 6px; font-size: 13px; font-weight: 600; color: var(--text-2); }
     .grp-head.warn { color: var(--warn); }
+
+    /* CHỌN TÊN NHÂN VIÊN */
+    .emp-grid { display: flex; flex-wrap: wrap; gap: 8px; max-height: 38vh; overflow-y: auto; }
+    .emp-btn {
+      min-height: 46px; padding: 0 15px; border-radius: 12px; border: 1.5px solid var(--line-strong);
+      background: var(--surface); font-size: 16px; font-weight: 600; color: var(--text);
+    }
+    .emp-btn.on { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+
+    /* THEO DÕI NHÂN VIÊN */
+    .tabs { display: flex; gap: 8px; margin: 4px 0 12px; }
+    .tab {
+      flex: 1; min-width: 0; height: 42px; padding: 0 8px; border-radius: 10px; border: 1.5px solid var(--line-strong);
+      background: var(--surface); font-family: inherit; font-size: 14px; font-weight: 600; color: var(--text-2);
+    }
+    .tab-day { position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .tab-day input { position: absolute; inset: 0; width: 100%; height: 100%; border: none; opacity: 0; cursor: pointer; }
+    .tab-day:focus-within { border-color: var(--accent); }
+    .tab.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-dark); }
+    .staff-card {
+      display: block; width: 100%; padding: 12px; margin-bottom: 8px; text-align: left; border-radius: 12px;
+      border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow);
+    }
+    .staff-card:active { background: var(--accent-soft); border-color: var(--accent); }
+    .staff-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+    .staff-name { font-size: 17px; font-weight: 700; word-break: break-word; }
+    .staff-last { flex-shrink: 0; font-size: 13px; color: var(--text-2); }
+    .staff-nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+    .staff-nums b { display: block; font-size: 20px; font-weight: 700; }
+    .staff-nums span { font-size: 12px; color: var(--text-2); }
+    .staff-log { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+    .log-row { display: flex; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+    .log-row:last-child { border-bottom: none; }
+    .log-time { flex-shrink: 0; width: 42px; font-size: 14px; color: var(--text-2); }
+    .log-main { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; word-break: break-all; }
+    .log-main small { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; color: var(--text-2); word-break: break-word; }
+    .log-main small.warn { color: var(--warn); }
+    .log-bin { flex-shrink: 0; font-size: 15px; font-weight: 600; color: var(--ok); }
+    .log-gap { padding: 6px 12px; font-size: 13px; text-align: center; color: var(--text-2); background: var(--surface-2); border-bottom: 1px solid var(--line); }
+    .foot-note { margin-top: 12px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+    .emp-text {
+      width: 100%; min-height: 240px; padding: 12px; border-radius: 12px; border: 1.5px solid var(--line-strong);
+      background: var(--surface); color: var(--text); font-family: inherit; font-size: 17px; line-height: 1.6; outline: none; resize: vertical;
+    }
+    .emp-text:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
     .pill-warn { background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn); }
     .all-done { margin-top: 24px; padding: 24px 12px; text-align: center; font-size: 16px; font-weight: 600; color: var(--ok); background: var(--ok-bg); border-radius: 12px; }
 
@@ -399,6 +444,39 @@
       <div id="missCheck"></div>
       <div id="missList"></div>
     </section>
+
+    <!-- THEO DÕI NHÂN VIÊN (cần PIN) -->
+    <section id="viewStaff" hidden>
+      <button class="back" id="staffBack" onclick="staffGoBack()">‹ Quay lại quét thùng</button>
+      <div class="miss-head">
+        <div>
+          <div class="miss-title" id="staffTitle">Theo dõi nhân viên</div>
+          <div class="miss-sub" id="staffSub"></div>
+        </div>
+        <button class="copy-btn" id="btnReport" onclick="shareReport()">📤 Gửi báo cáo</button>
+      </div>
+      <div class="tabs">
+        <button class="tab" id="tabToday" onclick="pickStaffRange('today')">Hôm nay</button>
+        <button class="tab" id="tabBatch" onclick="pickStaffRange('batch')">Đợt hàng này</button>
+        <!-- Ô ngày trong suốt phủ lên nút: iPhone không hiện chữ gì khi chưa chọn ngày -->
+        <label class="tab tab-day" id="tabDayBox"><span id="tabDayText">Chọn ngày</span>
+          <input id="tabDay" type="date" aria-label="Chọn ngày" onclick="openDayPicker(this)" onchange="if (this.value) pickStaffRange('day', this.value)">
+        </label>
+      </div>
+      <div class="hint" id="staffNote" hidden></div>
+      <div id="staffList"></div>
+    </section>
+
+    <!-- DANH SÁCH NHÂN VIÊN (cần PIN) -->
+    <section id="viewEmp" hidden>
+      <button class="back" onclick="backToScan()">‹ Quay lại quét thùng</button>
+      <div class="miss-title">Danh sách nhân viên</div>
+      <div class="miss-sub">Mỗi dòng một tên. Nhân viên sẽ chọn tên trong danh sách này, không tự gõ nữa.</div>
+      <div id="empSuggest"></div>
+      <textarea id="empText" class="emp-text" style="margin-top: 10px" placeholder="HUY&#10;SƠN&#10;NV01" autocomplete="off" spellcheck="false" aria-label="Danh sách nhân viên"></textarea>
+      <button class="cta" id="btnEmpSave" onclick="saveEmployees()">Lưu danh sách</button>
+      <div class="foot-note">Để trống rồi lưu thì nhân viên lại tự gõ tên như trước. Xoá tên khỏi danh sách không xoá nhật ký của người đó.</div>
+    </section>
   </div>
 
   <!-- THIẾT LẬP: TÊN + TẦNG -->
@@ -406,7 +484,9 @@
     <div class="setup-in">
       <div class="brand">KHO · LÊN KỆ</div>
       <h1>Bắt đầu ca làm việc</h1>
-      <label class="eyebrow" for="setupName">Tên hoặc mã nhân viên</label>
+      <label class="eyebrow" for="setupName" id="setupNameLabel">Tên hoặc mã nhân viên</label>
+      <div class="hint" id="empWait" hidden>⏳ Đang tải danh sách nhân viên…</div>
+      <div class="emp-grid" id="empGrid" hidden></div>
       <input id="setupName" class="setup-name" type="text" placeholder="VD: SƠN, NV01" autocomplete="off" autocorrect="off" spellcheck="false">
       <span class="eyebrow">Khu vực làm việc</span>
       <div class="floor-cards">
@@ -473,7 +553,9 @@
     };
     const clock = (t) => { const d = t ? new Date(t) : new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
 
-    let operator = store.get("WAREHOUSE_OPERATOR") || "";
+    // Tên nhân viên viết thống nhất (server cũng theo quy tắc này): in hoa, gộp khoảng trắng, dấu dựng sẵn
+    const cleanName = (s) => String(s || "").normalize("NFC").replace(/\s+/g, " ").replace(/^[=+\-@\s]+/, "").trim().toUpperCase();
+    let operator = cleanName(store.get("WAREHOUSE_OPERATOR"));
     // Khu vực làm việc: tên hiển thị, tiền tố mã kệ, màu chủ đạo
     const AREAS = {
       1: { name: "Tầng 1", prefix: "S10", color: "#0b6bcb" },
@@ -513,6 +595,7 @@
       });
       // Gần thời gian thực: mỗi 20 giây lấy vị trí kệ mới nhất để thấy người khác vừa lưu gì
       setInterval(pollBins, POLL_MS);
+      setInterval(() => { if (!$("viewStaff").hidden && document.visibilityState !== "hidden" && staff.range !== "day") loadStaff(); }, 60000);
 
       // Có mạng lại thì gửi ngay hàng chờ
       window.addEventListener("online", flushNow);
@@ -521,7 +604,7 @@
       // Hàng chờ còn sót từ lần mở trước: hiện lại trong "Vừa lưu" và gửi tiếp
       outbox.slice().reverse().forEach((o) => recent.push({ boxId: o.boxId, bin: o.bin, time: clock(o.at), status: "pending" }));
 
-      if (!operator || !floor) openSetup();
+      if (needsOperator() || !floor) openSetup();
       else $("boxInput").focus();
       renderRecent();
       loadData();
@@ -545,8 +628,13 @@
           refreshSync();
           renderProgress();
           if (!$("viewScan").hidden && $("boxInput").value.trim()) search(false);
+          setEmployeeList(res.employees);
         })
-        .catch(() => { if (!outbox.length) setSync("err", "Mất kết nối · chạm để thử lại"); })
+        .catch(() => {
+          if (!outbox.length) setSync("err", "Mất kết nối · chạm để thử lại");
+          employeesKnown = true;      // không chờ danh sách nữa: dùng danh sách lần trước, chưa có thì tự gõ tên
+          if (!$("setup").hidden) renderSetup();
+        })
         .finally(() => { loading = false; });
     }
 
@@ -556,6 +644,10 @@
       importFileName = typeof name === "string" ? name : "";
       $("fileName").textContent = "📄 " + importFileName;
       $("fileName").hidden = !importFileName;
+    }
+
+    function showView(id) {
+      ["viewScan", "viewBox", "viewMissing", "viewStaff", "viewEmp"].forEach((v) => { $(v).hidden = v !== id; });
     }
 
     function setSync(state, text) {
@@ -717,9 +809,7 @@
       digits = "";
       $("binInput").value = "";
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-      $("viewScan").hidden = true;
-      $("viewBox").hidden = true;
-      $("viewMissing").hidden = false;
+      showView("viewMissing");
       renderMissing();
       window.scrollTo(0, 0);
       // Lấy dữ liệu đầy đủ mới nhất (kiểm tra cả từng dòng trên Sheet)
@@ -779,11 +869,13 @@
 
     // Điện thoại: mở bảng chia sẻ (Zalo, tin nhắn…); máy tính: sao chép vào bộ nhớ tạm
     function shareMissing() {
-      const text = missingText();
-      const btn = $("btnShare");
+      shareText(missingText(), $("btnShare"), "📤 Gửi danh sách");
+    }
+
+    function shareText(text, btn, btnLabel) {
       const done = (label) => {
         btn.textContent = label;
-        setTimeout(() => { btn.textContent = "📤 Gửi danh sách"; }, 1500);
+        setTimeout(() => { btn.textContent = btnLabel; }, 1500);
       };
       if (navigator.share) {
         navigator.share({ text: text }).then(() => done("✓ Đã gửi"), () => {});
@@ -808,7 +900,7 @@
       try { ok = document.execCommand("copy"); } catch (e) {}
       ta.remove();
       if (ok) done("✓ Đã sao chép");
-      else alertDlg("Danh sách thùng", text, "📋");
+      else alertDlg("Nội dung cần gửi", text, "📋");
     }
 
     // ---------- BƯỚC 2: THÙNG + KỆ ----------
@@ -852,9 +944,7 @@
 
       if (!same) $("binInput").value = "";
       renderDigits();
-      $("viewScan").hidden = true;
-      $("viewMissing").hidden = true;
-      $("viewBox").hidden = false;
+      showView("viewBox");
       $("btnBack").textContent = returnToMissing ? "‹ Danh sách chưa lên kệ" : "‹ Chọn thùng khác";
       window.scrollTo(0, 0);
       // Thùng chưa lên kệ: con trỏ vào ô kệ luôn để bàn phím số tự bật lên
@@ -881,9 +971,7 @@
       returnToMissing = false;
       $("boxInput").value = "";
       $("binInput").value = "";
-      $("viewBox").hidden = true;
-      $("viewMissing").hidden = true;
-      $("viewScan").hidden = false;
+      showView("viewScan");
       search(false);
       if (focus) $("boxInput").focus();
     }
@@ -940,7 +1028,7 @@
 
     // Bấm lưu là xong ngay trên máy; việc ghi lên Sheet chạy ngầm qua hàng chờ
     function save() {
-      if (!operator || !floor) { openSetup(); return; }
+      if (needsOperator() || !floor) { openSetup(); return; }
       if (!selectedId || digits.length !== 6) return;
 
       const target = selectedId;
@@ -1059,7 +1147,10 @@
 
     async function sendBatch(batch) {
       // forceOverwrite cho Apps Script bản cũ; bản mới dùng expectBin để chống ghi đè
-      const items = batch.map((o) => ({ boxId: o.boxId, bin: o.bin, operator: o.operator, forceOverwrite: o.force, expectBin: o.prevBin || "" }));
+      // ageMs = đã bấm Lưu cách đây bao lâu, để nhật ký ghi đúng giờ làm dù máy vừa mất mạng hay sai đồng hồ
+      const now = Date.now();
+      const items = batch.map((o) => ({ boxId: o.boxId, bin: o.bin, operator: o.operator, forceOverwrite: o.force, expectBin: o.prevBin || "",
+        ageMs: Math.max(0, now - (o.at || now)) }));
       if (batchSupported) {
         const res = await callApi("updateBatch", { items: items });
         if (res.success && Array.isArray(res.results)) return res.results;
@@ -1206,6 +1297,7 @@
           r.boxes.forEach((x) => { if (applyServerBin(x[0], x[1], x[2], x[3], startedAt)) changed++; });
           lastSyncText = `${r.rows} dòng · cập nhật ${clock()}`;
           refreshSync();
+          if (Array.isArray(r.employees) && r.employees.join("\n") !== employees.join("\n")) setEmployeeList(r.employees);
           if (changed) {
             renderProgress();
             if (!$("viewScan").hidden && $("boxInput").value.trim()) search(false);
@@ -1235,15 +1327,43 @@
     }
 
     // ---------- THIẾT LẬP: TÊN + TẦNG ----------
+    // Danh sách nhân viên do quản lý nhập. Có danh sách thì chọn tên, chưa có thì tự gõ như trước.
+    const EMPLOYEES_KEY = "WAREHOUSE_EMPLOYEES";
+    let employees = [];
+    try {
+      employees = JSON.parse(store.get(EMPLOYEES_KEY) || "[]");
+      if (!Array.isArray(employees)) employees = [];
+    } catch (e) { employees = []; }
+    let employeesKnown = false;   // đã hỏi server chưa
+
+    const needsOperator = () => !operator || (employees.length > 0 && !employees.includes(operator));
+
+    function setEmployeeList(list) {
+      employees = Array.isArray(list) ? list : [];
+      employeesKnown = true;
+      store.set(EMPLOYEES_KEY, JSON.stringify(employees));
+      if (!$("setup").hidden) renderSetup();
+      else askOperatorIfNeeded();
+    }
+
+    // Tên đang dùng không có trong danh sách: hỏi lại, nhưng không cắt ngang khi đang làm dở một thùng
+    function askOperatorIfNeeded() {
+      if (needsOperator() && !$("viewScan").hidden && !$("boxInput").value.trim() && !anyOverlayOpen()) openSetup();
+    }
+
     let setupFloor = null;
     function openSetup() {
       closeMenu();
       setupFloor = floor;
       $("setupName").value = operator;
-      $("setupCancel").hidden = !(operator && floor);
+      $("setupCancel").hidden = needsOperator() || !floor;
       renderSetup();
       $("setup").hidden = false;
-      setTimeout(() => { if (!operator) $("setupName").focus(); }, 100);
+      setTimeout(() => { if (!operator && !$("setupName").hidden) $("setupName").focus(); }, 100);
+    }
+    function pickEmployee(name) {
+      $("setupName").value = name;
+      renderSetup();
     }
     function pickFloor(f) {
       setupFloor = f;
@@ -1252,11 +1372,24 @@
     function renderSetup() {
       document.querySelectorAll(".floor-card").forEach((c) => c.classList.toggle("on", Number(c.dataset.f) === setupFloor));
       setFloorTheme(setupFloor || floor || 1);
-      $("setupGo").disabled = !($("setupName").value.trim() && setupFloor);
+
+      const inp = $("setupName");
+      const picking = employees.length > 0;
+      const waiting = !picking && !employeesKnown;
+      if (picking && inp.value && !employees.includes(cleanName(inp.value))) inp.value = "";
+      inp.hidden = picking || waiting;
+      $("empWait").hidden = !waiting;
+      $("empGrid").hidden = !picking;
+      $("setupNameLabel").textContent = picking ? "Chọn tên của bạn" : "Tên hoặc mã nhân viên";
+      const scrolled = $("empGrid").scrollTop;
+      $("empGrid").innerHTML = employees.map((n) => `<button class="emp-btn${n === cleanName(inp.value) ? " on" : ""}" data-n="${esc(n)}">${esc(n)}</button>`).join("");
+      $("empGrid").querySelectorAll(".emp-btn").forEach((el) => { el.onclick = () => pickEmployee(el.dataset.n); });
+      $("empGrid").scrollTop = scrolled;
+      $("setupGo").disabled = waiting || !(cleanName(inp.value) && setupFloor);
     }
     function saveSetup() {
-      const name = $("setupName").value.trim().toUpperCase();
-      if (!name || !setupFloor) return;
+      const name = cleanName($("setupName").value);
+      if (!name || !setupFloor || (employees.length && !employees.includes(name))) return;
       operator = name;
       floor = setupFloor;
       store.set("WAREHOUSE_OPERATOR", operator);
@@ -1265,7 +1398,7 @@
       applyFloor();
       renderOperator();
       if (selectedId) selectBox(selectedId);
-      else $("boxInput").focus();
+      else if (!$("viewScan").hidden) $("boxInput").focus();
     }
     function closeSetup() {
       $("setup").hidden = true;
@@ -1306,7 +1439,13 @@
         items.push(
           { ic: "📥", b: "Nạp file Excel mới", s: "Thay toàn bộ dữ liệu trên Sheet", fn: () => { closeMenu(); $("fileInput").click(); } },
           { ic: "📤", b: "Xuất file đã xong", s: importFileName ? `Tải về: ${exportFileName()}` : "Tải về file .xlsx", fn: () => { closeMenu(); exportCompletedFile(); } },
-          { ic: "🔒", b: "Khoá quản trị", s: "", fn: () => { adminPin = ""; renderMenu(); } }
+          { ic: "📊", b: "Theo dõi nhân viên", s: "Số thùng, số hộp, tốc độ của từng người", fn: () => { closeMenu(); openStaff(); } },
+          { ic: "👥", b: "Danh sách nhân viên", s: employees.length ? `${employees.length} người` : "Chưa có · nhân viên đang tự gõ tên", fn: () => { closeMenu(); openEmployees(); } },
+          { ic: "🔒", b: "Khoá quản trị", s: "", fn: () => {
+            adminPin = "";
+            if (!$("viewStaff").hidden || !$("viewEmp").hidden) backToScan(false);
+            renderMenu();
+          } }
         );
       } else {
         items.push({ ic: "🔐", b: "Mở quản trị", s: "Cần mã PIN", fn: () => { closeMenu(); askPin(); } });
@@ -1331,7 +1470,7 @@
 
     function askPin() {
       openDialog({
-        icon: "🔐", title: "Mở quản trị", body: "Nhập mã PIN để nạp & xuất file",
+        icon: "🔐", title: "Mở quản trị", body: "Nhập mã PIN để nạp & xuất file, theo dõi nhân viên",
         input: { type: "password", placeholder: "PIN" },
         actions: [
           { label: "Huỷ", kind: "ghost" },
@@ -1386,6 +1525,258 @@
         { label: "Huỷ", kind: "ghost", fn: onCancel },
         { label: okLabel, kind: "danger", fn: onOk }
       ] });
+    }
+
+    // ---------- QUẢN TRỊ: THEO DÕI NHÂN VIÊN ----------
+    const OLD_SERVER_MSG = "Apps Script trên Google đang là bản cũ. Dán lại Code.gs rồi Deploy → Manage deployments → New version.";
+    const IDLE_MS = 30 * 60000;          // ngưng thao tác lâu hơn mức này thì không tính vào giờ làm
+    const TZ_MS = 8 * 3600000;           // ngày và giờ của kho theo giờ Đài Loan, không theo giờ của máy
+    const dayOf = (ms) => new Date(ms + TZ_MS).toISOString().slice(0, 10);
+    const dayStart = (day) => Date.parse(day + "T00:00:00Z") - TZ_MS;
+    const hhmm = (ms) => new Date(ms + TZ_MS).toISOString().slice(11, 16);
+    const ddmm = (day) => `${Number(day.slice(8, 10))}/${Number(day.slice(5, 7))}`;
+
+    const staff = { range: "today", day: "", who: "", data: null, seq: 0, error: "" };
+
+    function openStaff() {
+      staff.range = "today";
+      staff.day = "";
+      staff.who = "";
+      staff.data = null;
+      openAdminView("viewStaff");
+      loadStaff();
+    }
+
+    function openAdminView(id) {
+      returnToMissing = false;
+      selectedId = "";
+      digits = "";
+      $("binInput").value = "";
+      $("boxInput").value = "";
+      search(false);
+      showView(id);
+      window.scrollTo(0, 0);
+    }
+
+    function pickStaffRange(range, day) {
+      staff.range = range;
+      staff.day = day || "";
+      staff.data = null;
+      loadStaff();
+    }
+
+    // Máy tính chỉ mở lịch khi bấm đúng biểu tượng lịch, mà biểu tượng đang bị ẩn
+    function openDayPicker(inp) {
+      try { if (inp.showPicker) inp.showPicker(); } catch (e) {}
+    }
+
+    function staffGoBack() {
+      if (!staff.who) { backToScan(); return; }
+      staff.who = "";
+      renderStaff();
+      window.scrollTo(0, 0);
+    }
+
+    function loadStaff() {
+      if (!adminPin) return;
+      const seq = ++staff.seq;
+      const req = { pin: adminPin };
+      if (staff.range === "batch") req.range = "batch";
+      else {
+        req.from = dayStart(staff.range === "day" ? staff.day : dayOf(Date.now()));
+        if (staff.range === "day") req.to = req.from + 86400000;
+      }
+      staff.error = "";
+      renderStaff();
+      callApi("stats", req)
+        .then((res) => {
+          if (seq !== staff.seq) return;      // đã chọn khoảng khác trong lúc chờ
+          if (res.success) staff.data = res;
+          else staff.error = /Action không hợp lệ/.test(res.message || "") ? OLD_SERVER_MSG : (res.message || "Không lấy được số liệu");
+          renderStaff();
+        })
+        .catch(() => {
+          if (seq !== staff.seq) return;
+          staff.error = "Mất kết nối, chưa lấy được số liệu mới.";
+          renderStaff();
+        });
+    }
+
+    // rows: [giờ bấm, nhân viên, thùng, số hộp, kệ cũ, kệ mới], đã xếp theo giờ.
+    // Thùng tính cho người lên kệ đầu tiên (kệ cũ trống); chuyển kệ đếm riêng.
+    function staffSummary(data) {
+      const people = {};
+      const boxes = {};
+      data.rows.forEach(([at, who, box, qty, oldBin]) => {
+        const p = people[who] = people[who] || { name: who, boxes: {}, moves: 0, times: [] };
+        p.times.push(at);
+        if (oldBin) p.moves++;
+        else { p.boxes[box] = qty; boxes[box] = qty; }
+      });
+      const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+      const list = Object.values(people).map((p) => {
+        let active = 0, done = 0;
+        for (let i = 1; i < p.times.length; i++) {
+          const gap = p.times[i] - p.times[i - 1];
+          if (gap <= IDLE_MS) { active += gap; done++; }
+        }
+        return {
+          name: p.name, boxes: Object.keys(p.boxes).length, qty: sum(p.boxes), moves: p.moves,
+          first: p.times[0], last: p.times[p.times.length - 1],
+          // Dưới 10 phút làm liên tục thì chưa đủ để nói về tốc độ
+          rate: active >= 600000 ? Math.round(done / (active / 3600000)) : null
+        };
+      });
+      list.sort((a, b) => b.boxes - a.boxes || b.qty - a.qty || a.name.localeCompare(b.name, "vi"));
+      return { list: list, boxes: Object.keys(boxes).length, qty: sum(boxes) };
+    }
+
+    const rangeLabel = () => staff.range === "batch" ? "Đợt hàng này"
+      : staff.range === "day" ? `Ngày ${ddmm(staff.day)}` : `Hôm nay ${ddmm(dayOf(Date.now()))}`;
+
+    // Trong ngày đang xem chỉ cần giờ; đợt hàng kéo nhiều ngày thì kèm ngày
+    const when = (ms) => (staff.range === "batch" ? `${hhmm(ms)} ${ddmm(dayOf(ms))}` : hhmm(ms));
+
+    function ago(ms, now) {
+      const min = Math.floor((now - ms) / 60000);
+      if (min < 1) return "vừa xong";
+      if (min < 60) return `${min} phút trước`;
+      if (min < 1440) return `${Math.floor(min / 60)} giờ trước`;
+      return `${Math.floor(min / 1440)} ngày trước`;
+    }
+
+    function renderStaff() {
+      const d = staff.data;
+      $("tabToday").classList.toggle("on", staff.range === "today");
+      $("tabBatch").classList.toggle("on", staff.range === "batch");
+      $("tabDayBox").classList.toggle("on", staff.range === "day");
+      $("tabDayText").textContent = staff.range === "day" ? `Ngày ${ddmm(staff.day)}` : "Chọn ngày";
+      $("tabDay").value = staff.day;
+      $("tabDay").max = dayOf(Date.now());
+      $("staffTitle").textContent = staff.who || "Theo dõi nhân viên";
+      $("staffBack").textContent = staff.who ? "‹ Tất cả nhân viên" : "‹ Quay lại quét thùng";
+      $("btnReport").hidden = !d || !d.rows.length || !!staff.who;
+
+      const notes = [];
+      if (staff.error) notes.push("⚠️ " + staff.error);
+      if (d && !d.logStart) notes.push("Chưa có nhật ký. Số liệu bắt đầu có từ lần lên kệ tiếp theo.");
+      else if (d && d.logStart > d.from) notes.push(`Nhật ký bắt đầu ghi từ ${hhmm(d.logStart)} ngày ${ddmm(dayOf(d.logStart))}, trước đó không có số liệu.`);
+      if (d && d.truncated) notes.push("Nhật ký quá dài, chỉ tính được phần gần đây nhất.");
+      $("staffNote").hidden = !notes.length;
+      $("staffNote").textContent = notes.join(" ");
+
+      if (!d) {
+        $("staffSub").textContent = staff.error ? rangeLabel() : "Đang tải số liệu…";
+        $("staffList").innerHTML = "";
+        return;
+      }
+      if (staff.who) renderStaffLog(d);
+      else renderStaffList(d);
+    }
+
+    function renderStaffList(d) {
+      const s = staffSummary(d);
+      $("staffSub").textContent = `${rangeLabel()} · ${s.boxes} thùng · ${s.qty} hộp · cập nhật ${hhmm(d.now)}`;
+      $("staffList").innerHTML = s.list.length
+        ? s.list.map((p) => `
+          <button class="staff-card" data-n="${esc(p.name)}">
+            <span class="staff-top">
+              <span class="staff-name">${esc(p.name || "(không tên)")}</span>
+              <span class="staff-last">${staff.range === "day" ? `${hhmm(p.first)} – ${hhmm(p.last)}` : ago(p.last, d.now)} ›</span>
+            </span>
+            <span class="staff-nums">
+              <span><b>${p.boxes}</b>thùng</span><span><b>${p.qty}</b>hộp</span>
+              <span><b>${p.rate === null ? "—" : p.rate}</b>thùng/giờ</span><span><b>${p.moves}</b>chuyển kệ</span>
+            </span>
+          </button>`).join("") +
+          `<div class="foot-note">Thùng tính cho người lên kệ đầu tiên, dù sau đó có người chuyển kệ. Thùng/giờ gồm cả chuyển kệ và không tính quãng ngưng trên 30 phút; làm chưa đủ 10 phút thì để trống.</div>`
+        : `<div class="hint">Chưa có ai lên kệ trong khoảng này.</div>`;
+      $("staffList").querySelectorAll(".staff-card").forEach((el) => {
+        el.onclick = () => { staff.who = el.dataset.n; renderStaff(); window.scrollTo(0, 0); };
+      });
+    }
+
+    function renderStaffLog(d) {
+      const p = staffSummary(d).list.find((x) => x.name === staff.who);
+      $("staffSub").textContent = p
+        ? `${rangeLabel()} · ${p.boxes} thùng · ${p.qty} hộp · ${when(p.first)} – ${when(p.last)}`
+        : `${rangeLabel()} · không có lần lên kệ nào`;
+
+      // Lần chuyển kệ kế tiếp của cùng thùng, dù do ai làm
+      const next = Object.assign({}, d.laterMoves);
+      const html = [];
+      let newer = 0;
+      for (let i = d.rows.length - 1; i >= 0; i--) {
+        const [at, who, box, qty, oldBin, bin] = d.rows[i];
+        const after = next[box];
+        next[box] = [at, who, bin];
+        if (who !== staff.who) continue;
+        if (newer && newer - at > IDLE_MS) html.push(`<div class="log-gap">ngưng thao tác ${Math.round((newer - at) / 60000)} phút</div>`);
+        newer = at;
+        html.push(`
+          <div class="log-row">
+            <span class="log-time">${hhmm(at)}${staff.range === "batch" ? `<br>${ddmm(dayOf(at))}` : ""}</span>
+            <span class="log-main">${esc(box)}
+              <small>${qty} hộp${oldBin ? ` · chuyển từ ${esc(oldBin)}` : ""}</small>
+              ${after ? `<small class="warn">Sau đó ${esc(after[1])} chuyển sang ${esc(after[2])} lúc ${hhmm(after[0])} ${ddmm(dayOf(after[0]))}</small>` : ""}
+            </span>
+            <span class="log-bin">${esc(bin)}</span>
+          </div>`);
+      }
+      $("staffList").innerHTML = html.length ? `<div class="staff-log">${html.join("")}</div>` : "";
+    }
+
+    function reportText() {
+      const d = staff.data;
+      const s = staffSummary(d);
+      const lines = [`Báo cáo lên kệ · ${rangeLabel()} (lúc ${hhmm(d.now)})`];
+      if (staff.range === "batch" && d.fileName) lines.push(`File: ${d.fileName}`);
+      lines.push(`Tổng: ${s.boxes} thùng, ${s.qty} hộp`, "");
+      s.list.forEach((p) => lines.push(`${p.name}: ${p.boxes} thùng, ${p.qty} hộp` +
+        (p.rate === null ? "" : `, ${p.rate} thùng/giờ`) + (p.moves ? `, chuyển kệ ${p.moves}` : "") + ` (${when(p.first)} – ${when(p.last)})`));
+      return lines.join("\n");
+    }
+
+    function shareReport() {
+      if (staff.data) shareText(reportText(), $("btnReport"), "📤 Gửi báo cáo");
+    }
+
+    // ---------- QUẢN TRỊ: DANH SÁCH NHÂN VIÊN ----------
+    const empNames = () => $("empText").value.split(/[\n,;]/).map(cleanName).filter(Boolean);
+
+    function openEmployees() {
+      openAdminView("viewEmp");
+      $("empText").value = employees.join("\n");
+      renderEmpSuggest();
+    }
+
+    // Tên đang có trên Sheet mà chưa vào danh sách: chạm để thêm, khỏi gõ lại
+    function renderEmpSuggest() {
+      const have = empNames();
+      const names = [...new Set(BOX_LIST.map((b) => cleanName(b.operator)).filter((n) => n && !have.includes(n)))].sort();
+      $("empSuggest").innerHTML = names.length
+        ? `<div class="grp-head"><span>Đang có trên Sheet · chạm để thêm</span></div>
+           <div class="emp-grid">${names.map((n) => `<button class="emp-btn" data-n="${esc(n)}">+ ${esc(n)}</button>`).join("")}</div>`
+        : "";
+      $("empSuggest").querySelectorAll(".emp-btn").forEach((el) => {
+        el.onclick = () => { $("empText").value = empNames().concat(el.dataset.n).join("\n"); renderEmpSuggest(); };
+      });
+    }
+
+    function saveEmployees() {
+      const btn = $("btnEmpSave");
+      btn.disabled = true;
+      btn.textContent = "Đang lưu…";
+      callApi("setEmployees", { pin: adminPin, names: empNames() })
+        .then((res) => {
+          if (!res.success) throw new Error(/Action không hợp lệ/.test(res.message || "") ? OLD_SERVER_MSG : (res.message || "Không lưu được"));
+          setEmployeeList(res.employees);
+          alertDlg("Đã lưu danh sách", employees.length
+            ? `${employees.length} nhân viên. Các máy đang mở app nhận danh sách mới trong khoảng 20 giây.`
+            : "Danh sách trống, nhân viên sẽ tự gõ tên.", "✅", () => { backToScan(false); askOperatorIfNeeded(); });
+        })
+        .catch((err) => alertDlg("Chưa lưu được danh sách", err.message, "❌"))
+        .finally(() => { btn.disabled = false; btn.textContent = "Lưu danh sách"; });
     }
 
     // ---------- QUẢN TRỊ: NẠP / XUẤT FILE ----------
@@ -1543,6 +1934,8 @@
       const wb = new ExcelJS.Workbook();
       await wb.xlsx.load(base64ToBytes(b64).buffer);
       const dataSheet = wb.getWorksheet("工作表1") || wb.worksheets[0];
+      // Sheet Nhật ký (tên, giờ làm của nhân viên) không được lọt vào file xuất
+      wb.worksheets.filter((ws) => ws !== dataSheet).forEach((ws) => wb.removeWorksheet(ws.id));
       EXPORT_DROP_COLUMNS.slice().sort((a, b) => b - a).forEach((col) => dataSheet.spliceColumns(col, 1));
 
       wb.worksheets.forEach((ws) => {

@@ -5,11 +5,15 @@ const path = require('path');
 const vm = require('vm');
 const code = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
 
-function makeSheet(rows) {
+function makeSheet(rows, gid = 0) {
   const data = rows.map(r => r.slice());
   const stats = { reads: 0, writes: 0, cellsWritten: 0 };
   return {
-    stats, data,
+    stats, data, maxRows: 1000, frozen: 0,
+    getSheetId: () => gid,
+    getMaxRows() { return this.maxRows; },
+    insertRowsAfter(after, n) { this.maxRows += n; },
+    setFrozenRows(n) { this.frozen = n; },
     getLastRow: () => data.length,
     clear: () => { data.length = 0; },
     appendRow: (r) => { data.push(r.slice()); },
@@ -23,7 +27,7 @@ function makeSheet(rows) {
           r.forEach((c, j) => { data[row - 1 + i][col - 1 + j] = c; });
         });
       },
-      setFontWeight() {}, setBackgrounds() {}, setFontColors() {}
+      setFontWeight() {}, setBackgrounds() {}, setFontColors() {}, setNumberFormat() {}
     })
   };
 }
@@ -37,11 +41,20 @@ const sheet = makeSheet([header,
   ['IN1', 'BOX1', 'S5', 1, '', '', ''],   // BOX1 không liền nhau
   ['IN4', 'BOX4', 'S6', 1, 'S15000001', 'A', '2026-10-01 02:00:00'],
 ]);
+const sheets = { '工作表1': sheet };
+const spreadsheet = {
+  getSheetByName: (n) => sheets[n] || null,
+  insertSheet: (n, i) => { sheets[n] = makeSheet([], 777); sheets[n].insertedAt = i; return sheets[n]; },
+  getNumSheets: () => Object.keys(sheets).length,
+  getId: () => 'SHEETID', getName: () => 'Kho Google Sheet'
+};
 const props = {};
 const fetches = [];
 let exportStatus = 200;
 const ctx = {
-  SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: () => sheet, getId: () => 'SHEETID', getName: () => 'Kho Google Sheet' }) },
+  SpreadsheetApp: { getActiveSpreadsheet: () => spreadsheet },
+  LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+  ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }) },
   Utilities: {
     formatDate: (d, tz, f) => f.length > 12 ? '2026-10-29 10:00:00' : '10:00 29/10',
     base64Encode: (bytes) => Buffer.from(bytes).toString('base64')
@@ -135,6 +148,78 @@ check('xuất file: tên .xlsx giữ nguyên', ctx.exportFile().fileName === 'Kh
 exportStatus = 401;
 ex = ctx.exportFile();
 check('xuất file lỗi quyền: trả link Google để vẫn tải được', ex.success && !ex.base64 && /export\?format=xlsx/.test(ex.url), JSON.stringify(ex));
+
+check('xuất file: chỉ lấy sheet dữ liệu (gid), không kèm Nhật ký', /&gid=0$/.test(ex.url), ex.url);
+
+// ================= Theo dõi nhân viên =================
+const post = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).text);
+const MIN = 60000;
+
+// ---- Danh sách nhân viên ----
+r = post({ action: 'setEmployees', pin: 'sai', names: ['A'] });
+check('nhân viên: sai PIN thì không sửa được', !r.success && !props.EMPLOYEES);
+r = post({ action: 'setEmployees', pin: '1234', names: [' sơn ', 'HUY', 'So\u031b\u006e', 'huy', '', '=an', 'Lê   Na'] });
+check('nhân viên: in hoa, bỏ trùng (cả dấu gõ kiểu khác), bỏ dòng trống', j(r.employees) === j(['AN', 'HUY', 'LÊ NA', 'SƠN']), j(r.employees));
+check('nhân viên: máy nhận danh sách khi tải dữ liệu', j(post({ action: 'load' }).employees) === j(r.employees));
+
+// ---- Nhật ký ----
+delete sheets['Nhật ký'];
+r = post({ action: 'import', pin: '1234', payload: { fileName: 'Đợt 1.xlsx', values: [
+  ['IN1', 'A1', 'S1', 5, ''], ['IN1', 'A1', 'S2', 7, ''], ['IN1', 'A2', 'S3', 4, ''], ['IN2', 'A3', 'S4', 9, '']] } });
+const t0 = Date.now();
+r = post({ action: 'updateBatch', items: [
+  { boxId: 'A1', bin: 'S10000001', operator: 'huy', expectBin: '', ageMs: 10 * MIN },
+  { boxId: 'A2', bin: 'S15000002', operator: 'SƠN', expectBin: '', ageMs: 5 * MIN },
+  { boxId: 'A3', bin: 'S15000003', operator: 'SƠN', expectBin: 'S99' }] });
+const log = sheets['Nhật ký'];
+check('nhật ký: tự tạo sheet ở cuối, có tiêu đề', log && log.insertedAt === 1 && log.frozen === 1 && log.data[0][1] === 'Nhân viên');
+check('nhật ký: chỉ ghi lần lưu thành công', r.results[0].success && r.results[1].success && !r.results[2].success && log.data.length === 3, log.data.length);
+const L = log.data[1];
+check('nhật ký: đủ người, thùng, đơn, tổng hộp, kệ, khu, file', j(L.slice(1, 9)) === j(['HUY', 'A1', 'IN1', 12, '', 'S10000001', 'S10', 'Đợt 1.xlsx']), j(L));
+check('nhật ký: giờ là lúc bấm Lưu, không phải lúc lên Sheet', Math.abs(t0 - 10 * MIN - new Date(L[0]).getTime()) < 2000 && new Date(L[9]).getTime() >= t0 - 5);
+post({ action: 'updateBatch', items: [{ boxId: 'A1', bin: 'S10000009', operator: 'SƠN', expectBin: 'S10000001' }] });
+check('nhật ký: chuyển kệ ghi dòng mới, dòng của người đầu vẫn còn', log.data.length === 4 && log.data[3][5] === 'S10000001' && log.data[1][1] === 'HUY');
+post({ action: 'updateBatch', items: [{ boxId: 'A1', bin: 'S10000009', operator: 'SƠN', expectBin: 'S10000009' }] });
+check('nhật ký: lưu lại đúng kệ cũ thì không ghi', log.data.length === 4);
+r = post({ action: 'updateBatch', items: [{ boxId: 'A1', bin: 'S10000009', operator: 'SƠN', expectBin: 'S10000001' }] });
+check('nhật ký: gửi lại sau mất mạng không bị ghi 2 lần', r.results[0].isAlreadySaved && log.data.length === 4);
+post({ action: 'updateLocation', boxId: 'A3', bin: 'L10000003', operator: 'HUY', expectBin: '', ageMs: -5 });
+check('nhật ký: lưu lẻ cũng ghi, tuổi âm coi như vừa bấm', log.data.length === 5 && log.data[4][7] === 'L10' && Math.abs(new Date(log.data[4][0]).getTime() - Date.now()) < 2000);
+
+// ---- Thống kê ----
+check('thống kê: cần PIN', !post({ action: 'stats', pin: '', range: 'batch' }).success);
+r = post({ action: 'stats', pin: '1234', from: t0 - 60 * MIN });
+check('thống kê: theo giờ, sắp theo lúc bấm', r.success && r.rows.length === 4 && r.rows.every((x, i) => !i || x[0] >= r.rows[i - 1][0]), j(r.rows));
+check('thống kê: dòng gọn [giờ, người, thùng, hộp, kệ cũ, kệ mới]', j(r.rows[0].slice(1)) === j(['HUY', 'A1', 12, '', 'S10000001']));
+r = post({ action: 'stats', pin: '1234', from: t0 - 60 * MIN, to: t0 - 2 * MIN });
+check('thống kê ngày cũ: báo thùng bị chuyển kệ sau đó', r.rows.length === 2 && r.laterMoves.A1 && r.laterMoves.A1[1] === 'SƠN' && r.laterMoves.A1[2] === 'S10000009' && !r.laterMoves.A2, j(r.laterMoves));
+
+// Nạp đợt mới: nhật ký còn nguyên, thống kê đợt bắt đầu lại
+props.IMPORT_AT = String(Date.now() + 1);
+check('đợt mới: thống kê đợt bắt đầu từ 0, nhật ký cũ còn nguyên', post({ action: 'stats', pin: '1234', range: 'batch' }).rows.length === 0 && log.data.length === 5);
+post({ action: 'import', pin: '1234', payload: { fileName: 'Đợt 2.xlsx', values: [['IN9', 'B1', 'S1', 1, '']] } });
+check('nạp file: không xoá nhật ký, ghi mốc đợt hàng', sheets['Nhật ký'].data.length === 5 && Math.abs(Number(props.IMPORT_AT) - Date.now()) < 2000);
+
+// Nhật ký dài: đọc theo khúc từ dưới lên, dừng sớm
+const base = Date.now() - 100 * 24 * 60 * MIN;
+const big = [log.data[0]];
+for (let i = 0; i < 12000; i++) { const d = new Date(base + i * 10 * MIN); big.push([d, 'HUY', 'X' + i, 'IN', 1, '', 'S10000001', 'S10', '', d]); }
+log.data.length = 0; big.forEach(x => log.data.push(x));
+log.stats.reads = 0;
+r = post({ action: 'stats', pin: '1234', from: base + 11990 * 10 * MIN });
+check('nhật ký dài: lấy đúng phần cuối, chỉ đọc 1 khúc', r.rows.length === 10 && log.stats.reads === 2, `${r.rows.length} dòng, ${log.stats.reads} lần đọc`);
+r = post({ action: 'stats', pin: '1234', from: base });
+check('nhật ký dài: đọc đủ qua nhiều khúc', r.rows.length === 12000 && !r.truncated, r.rows.length);
+log.maxRows = log.data.length;
+post({ action: 'updateBatch', items: [{ boxId: 'B1', bin: 'S10000001', operator: 'AN', expectBin: '' }] });
+check('nhật ký đầy: tự thêm dòng', log.maxRows > 12001 && log.data[log.data.length - 1][1] === 'AN', log.maxRows);
+
+// Ghi nhật ký hỏng thì vẫn lên kệ được
+const keepErr = console.error; console.error = () => {};
+log.getLastRow = () => { throw new Error('hỏng'); };
+r = post({ action: 'updateBatch', items: [{ boxId: 'B1', bin: 'S10000002', operator: 'AN', expectBin: 'S10000001' }] });
+console.error = keepErr;
+check('ghi nhật ký lỗi: vẫn lên kệ được', r.results[0].success && sheet.data[1][4] === 'S10000002');
 
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

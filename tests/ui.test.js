@@ -19,7 +19,7 @@ const ITEMS = () => [
 // down = mất mạng; legacy = Apps Script bản cũ (chưa có updateBatch/bins/checkBox/expectBin);
 // noRealtime = có updateBatch nhưng chưa có bins/checkBox; hold(action) = giữ phản hồi lại để thử tình huống chạy đua
 function makeServer() {
-  const st = { calls: [], down: false, legacy: false, noRealtime: false, fail: null, held: {}, items: ITEMS(), fileName: '' };
+  const st = { calls: [], down: false, legacy: false, noRealtime: false, fail: null, held: {}, items: ITEMS(), fileName: '', employees: [], log: [], laterMoves: {}, importAt: 0 };
   st.current = (id) => {
     const rows = st.items.filter(i => i.boxId === id);
     const r = rows.find(x => x.bin) || rows[0];
@@ -34,19 +34,35 @@ function makeServer() {
     if (hasExpect || !it.forceOverwrite) {
       if (cur.bin !== (hasExpect ? it.expectBin : '')) return { success: false, isAlreadySaved: true, existingBin: cur.bin, existingUser: cur.operator };
     }
+    if (cur.bin !== it.bin) {
+      const qty = st.items.filter(i => i.boxId === it.boxId).reduce((a, i) => a + i.qty, 0);
+      st.log.push([Date.now() - (it.ageMs || 0), it.operator, it.boxId, qty, cur.bin, it.bin]);
+    }
     st.set(it.boxId, it.bin, it.operator);
     return { success: true, count: 1, nowStr: '10:00 29/10' };
   };
   st.answer = (req) => {
     const nope = { success: false, message: 'Action không hợp lệ: ' + req.action };
     switch (req.action) {
-      case 'load': return st.legacy ? { success: true, items: st.items.map(x => ({ ...x })) } : { success: true, items: st.items.map(x => ({ ...x })), fileName: st.fileName };
+      case 'load': return st.legacy ? { success: true, items: st.items.map(x => ({ ...x })) } : { success: true, items: st.items.map(x => ({ ...x })), fileName: st.fileName, employees: st.employees };
       case 'import':
         st.fileName = req.payload.fileName || '';
         st.items = req.payload.values.map(v => ({ inboundNo: v[0], boxId: v[1], sku: v[2], qty: v[3], bin: v[4], operator: '', updatedTime: '' }));
         return { success: true, count: req.payload.values.length };
       case 'exportFile':
         return st.legacy ? nope : { success: true, fileName: st.fileName.replace(/\.(xlsx|xls)$/i, '') + '.xlsx', base64: st.exportB64 || 'UEsDBA==' };
+      case 'setEmployees':
+        if (st.legacy) return nope;
+        st.employees = req.names.slice().sort();
+        return { success: true, employees: st.employees };
+      case 'stats': {
+        if (st.legacy) return nope;
+        if (req.pin !== '9999') return { success: false, message: 'Sai mã PIN Admin!' };
+        const from = req.range === 'batch' ? st.importAt : req.from;
+        const to = req.to || Infinity;
+        return { success: true, now: Date.now(), from, fileName: st.fileName, logStart: st.logStart === undefined ? (st.log[0] || [0])[0] : st.logStart,
+          rows: st.log.filter(r => r[0] >= from && r[0] < to).sort((a, b) => a[0] - b[0]), laterMoves: st.laterMoves, truncated: false };
+      }
       case 'exportUrl': return { success: true, url: 'https://docs.google.com/spreadsheets/d/X/export?format=xlsx' };
       case 'verifyPin': return { success: req.pin === '9999' };
       case 'updateBatch': return st.legacy ? nope : { success: true, results: req.items.map(st.one) };
@@ -59,7 +75,7 @@ function makeServer() {
       case 'bins': {
         if (st.legacy || st.noRealtime) return nope;
         const ids = [...new Set(st.items.map(i => i.boxId))];
-        return { success: true, rows: st.items.length, fileName: st.fileName, boxes: ids.map(id => { const c = st.current(id); return [id, c.bin, c.operator, c.updatedTime]; }) };
+        return { success: true, rows: st.items.length, fileName: st.fileName, employees: st.employees, boxes: ids.map(id => { const c = st.current(id); return [id, c.bin, c.operator, c.updatedTime]; }) };
       }
     }
   };
@@ -383,6 +399,7 @@ function helpers(dom) {
     ws.getCell('A2').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } };
     ws.getCell('B2').alignment = { horizontal: 'left', wrapText: true };
     ws.getRow(2).height = 14;
+    src.addWorksheet('Nhật ký').addRow(['10:00', 'HUY', 'IDAF261123A22']);   // không được lọt vào file xuất
     s.exportB64 = Buffer.from(await src.xlsx.writeBuffer()).toString('base64');
     downloaded = null; downloadedBlob = null;
     h.g('exportCompletedFile()');
@@ -396,6 +413,7 @@ function helpers(dom) {
     });
     await out.xlsx.load(blobBytes);
     const o = out.worksheets[0];
+    check('xuất file: chỉ có sheet dữ liệu, không kèm Nhật ký', out.worksheets.length === 1 && o.name === '工作表1', out.worksheets.map(x => x.name).join(','));
     const heights = [1, 2, 3].map(r => o.getRow(r).height);
     check('xuất file: mọi dòng cao 25', heights.every(x => x === 25), heights.join(','));
     const header = [1, 2, 3, 4, 5, 6, 7].map(c => o.getRow(1).getCell(c).value);
@@ -449,6 +467,177 @@ function helpers(dom) {
     h2.g('adminPin = "9999"'); h2.g('exportCompletedFile()'); await tick(60);
     check('bản cũ: xuất file chuyển sang link Google', s2.calls.some(c => c.action === 'exportUrl'));
     dl.window.close();
+  }
+
+  // ================= Danh sách nhân viên: chọn tên, không gõ =================
+  {
+    const s = makeServer(); s.employees = ['HUY', 'LÊ NA', 'SƠN']; s.hold('load');
+    const dm = makeDom({ seed: false, server: s }); const h = helpers(dm);
+    await tick(40);
+    check('chờ danh sách: chưa cho gõ tên', !h.$('setup').hidden && !h.$('empWait').hidden && h.$('setupName').hidden && h.$('setupGo').disabled);
+    s.release('load'); await tick(40);
+    const names = () => [...h.$('empGrid').querySelectorAll('.emp-btn')].map(b => b.textContent);
+    check('có danh sách: hiện nút chọn tên, ẩn ô gõ', !h.$('empGrid').hidden && h.$('setupName').hidden && h.$('empWait').hidden && names().join() === 'HUY,LÊ NA,SƠN');
+    h.g('pickFloor(1)');
+    check('chưa chọn tên: chưa bắt đầu được', h.$('setupGo').disabled);
+    h.$('empGrid').querySelector('[data-n="LÊ NA"]').click();
+    check('chọn tên: nút sáng lên', !h.$('setupGo').disabled && h.$('empGrid').querySelector('.on').textContent === 'LÊ NA');
+    h.$('setupGo').click();
+    check('bắt đầu: đúng tên đã chọn', h.$('setup').hidden && h.$('hdrOp').textContent === 'LÊ NA');
+
+    // Quản lý xoá tên trong lúc nhân viên đang làm dở một thùng
+    h.typeBox('B7'); h.enterBox(); h.typeBin('123456');
+    s.employees = ['HUY', 'SƠN'];
+    h.g('pollBins()'); await tick(40);
+    check('đang làm dở: không cắt ngang', h.$('setup').hidden && !h.$('viewBox').hidden && h.g('digits') === '123456');
+    h.binEnter(); await tick(40);
+    check('bấm Lưu với tên không có trong danh sách: hỏi lại tên, chưa lưu', !h.$('setup').hidden && s.current('IDAF261015B7').bin === '' && h.$('setupCancel').hidden);
+    h.$('empGrid').querySelector('[data-n="SƠN"]').click(); h.$('setupGo').click();
+    check('chọn lại tên: giữ nguyên số kệ đang gõ', !h.$('viewBox').hidden && h.$('binInput').value === '123456');
+    h.binEnter(); await tick(60);
+    check('lưu với tên đúng', s.current('IDAF261015B7').operator === 'SƠN');
+    dm.window.close();
+
+    // Máy đang dùng tên gõ tay cũ (không dấu): bắt chọn lại khi đang ở màn quét
+    const s2 = makeServer(); s2.employees = ['HUY', 'SƠN'];
+    const d2 = makeDom({ server: s2 }); const h2 = helpers(d2);
+    await tick(60);
+    check('tên cũ không có trong danh sách: tự hỏi lại', !h2.$('setup').hidden && h2.$('setupGo').disabled && h2.$('setupCancel').hidden);
+    d2.window.close();
+
+    // Mất mạng khi mở lần đầu: vẫn gõ được tên
+    const s3 = makeServer(); s3.down = true;
+    const d3 = makeDom({ seed: false, server: s3 }); const h3 = helpers(d3);
+    await tick(60);
+    check('không tải được danh sách: cho tự gõ tên', !h3.$('setupName').hidden && h3.$('empWait').hidden);
+    d3.window.close();
+  }
+
+  // ================= Giờ bấm Lưu khi mất mạng =================
+  {
+    const s = makeServer();
+    const left = [{ boxId: 'IDAF261015A40', bin: 'S15444444', operator: 'TEST', force: false, prevBin: '', prevOperator: '', prevTime: '', at: Date.now() - 3600000 }];
+    const dm = makeDom({ outbox: left, server: s });
+    await tick(80);
+    const sent = s.calls.find(c => c.action === 'updateBatch').items[0];
+    check('gửi trễ 1 giờ: báo server đã bấm từ 1 giờ trước', Math.abs(sent.ageMs - 3600000) < 3000, sent.ageMs);
+    dm.window.close();
+  }
+
+  // ================= Theo dõi nhân viên =================
+  {
+    const MIN = 60000;
+    const s = makeServer(); s.fileName = 'Kho T12.xlsx';
+    // Mốc cố định: 10:00 giờ Đài Loan hôm nay hoặc hôm qua, để bài thử không phụ thuộc giờ chạy
+    const dm = makeDom({ server: s }); const h = helpers(dm);
+    await tick(60);
+    const day0 = h.g('dayStart(dayOf(Date.now()))');
+    const at = (hour, min) => day0 - 86400000 + hour * 60 * MIN + min * MIN;    // hôm qua
+    // HUY: 5 thùng cách nhau 5 phút, ngưng 2 tiếng, rồi 1 thùng + 1 lần chuyển kệ
+    for (let i = 0; i < 5; i++) s.log.push([at(8, i * 5), 'HUY', 'H' + i, 10, '', 'S1000000' + i]);
+    s.log.push([at(10, 20), 'HUY', 'H5', 10, '', 'S10000005'], [at(10, 25), 'HUY', 'X1', 40, 'S10000099', 'S10000098']);
+    // SƠN: 2 thùng nhiều hộp, và chuyển kệ một thùng của HUY
+    s.log.push([at(9, 0), 'SƠN', 'S0', 100, '', 'S15000000'], [at(9, 4), 'SƠN', 'S1', 120, '', 'S15000001'], [at(9, 6), 'SƠN', 'H1', 10, 'S10000001', 'S15000002']);
+    s.laterMoves = { S0: [day0 + 1000, 'HUY', 'S10000777'] };
+    s.logStart = at(8, 0);
+
+    h.g('openMenu()');
+    check('menu: chưa nhập PIN thì không thấy mục theo dõi', !h.$('menuBody').textContent.includes('Theo dõi nhân viên'));
+    h.g('closeMenu()'); h.g('adminPin = "9999"'); h.g('openMenu()');
+    const item = (t) => [...h.$('menuBody').querySelectorAll('.menu-item')].find(b => b.textContent.includes(t));
+    item('Theo dõi nhân viên').click(); await tick(40);
+    const req1 = s.calls.filter(c => c.action === 'stats').pop();
+    check('mở màn theo dõi: mặc định hôm nay', !h.$('viewStaff').hidden && h.$('viewScan').hidden && req1.from === day0 && !req1.to && h.$('tabToday').classList.contains('on'));
+    check('hôm nay chưa ai làm: báo rõ', h.$('staffList').textContent.includes('Chưa có ai lên kệ'));
+
+    const yesterday = h.g('dayOf(dayStart(dayOf(Date.now())) - 1000)');
+    h.$('tabDay').value = yesterday; h.$('tabDay').dispatchEvent(new h.w.Event('change')); await tick(40);
+    const req2 = s.calls.filter(c => c.action === 'stats').pop();
+    check('chọn ngày: hỏi đúng 24 giờ của ngày đó', req2.from === day0 - 86400000 && req2.to === day0);
+    check('chọn ngày: nút hiện ngày đang xem', h.$('tabDayBox').classList.contains('on') && /^Ngày \d+\/\d+$/.test(h.$('tabDayText').textContent));
+    const cards = () => [...h.$('staffList').querySelectorAll('.staff-card')].map(c => [c.dataset.n, ...[...c.querySelectorAll('b')].map(b => b.textContent)].join('|'));
+    // HUY: 6 lần thao tác nằm trong các quãng liên tục (4 quãng 5 phút + 1 quãng 5 phút = 25 phút, 5 lần) -> 12/giờ
+    check('thống kê: thùng, hộp, tốc độ bỏ quãng ngưng, chuyển kệ', cards()[0] === 'HUY|6|60|12|1', cards().join('  '));
+    check('thống kê: làm dưới 10 phút thì chưa tính tốc độ', cards()[1] === 'SƠN|2|220|—|1', cards()[1]);
+    check('thống kê: tổng không đếm thùng chuyển kệ', h.$('staffSub').textContent.includes('8 thùng · 280 hộp'), h.$('staffSub').textContent);
+    check('ngày cũ: hiện giờ bắt đầu – kết thúc', h.$('staffList').textContent.includes('08:00 – 10:25'));
+
+    // Gửi báo cáo
+    let shared = null;
+    Object.defineProperty(h.w.navigator, 'share', { configurable: true, value: async (x) => { shared = x.text; } });
+    h.$('btnReport').click(); await tick(20);
+    check('báo cáo: đủ tổng và từng người', shared && shared.includes('Tổng: 8 thùng, 280 hộp') && shared.includes('HUY: 6 thùng, 60 hộp, 12 thùng/giờ, chuyển kệ 1 (08:00 – 10:25)')
+      && shared.includes('SƠN: 2 thùng, 220 hộp, chuyển kệ 1 (09:00 – 09:06)'), shared);
+
+    // Chi tiết một người
+    h.$('staffList').querySelector('[data-n="HUY"]').click();
+    const logText = h.$('staffList').textContent.replace(/\s+/g, ' ');
+    check('chi tiết: đủ 7 dòng, mới nhất trước', h.$('staffList').querySelectorAll('.log-row').length === 7 && h.$('staffList').querySelector('.log-main').textContent.includes('X1'));
+    check('chi tiết: ghi rõ chuyển từ kệ nào', logText.includes('chuyển từ S10000099'));
+    check('chi tiết: thùng bị người khác chuyển sau đó', logText.includes('Sau đó SƠN chuyển sang S15000002 lúc 09:06'));
+    check('chi tiết: quãng ngưng thao tác', logText.includes('ngưng thao tác 120 phút'), logText.match(/ngưng[^H]*/) && logText.match(/ngưng[^H]*/)[0]);
+    h.$('staffBack').click();
+    check('quay lại: về danh sách mọi người', cards().length === 2 && !h.$('viewStaff').hidden);
+    h.$('staffList').querySelector('[data-n="SƠN"]').click();
+    check('chi tiết: thùng bị chuyển vào ngày sau cũng thấy', h.$('staffList').textContent.includes('HUY chuyển sang S10000777'));
+    h.$('staffBack').click();
+
+    // Đợt hàng
+    s.importAt = at(9, 1); s.logStart = at(9, 30);
+    h.$('tabBatch').click(); await tick(40);
+    check('đợt hàng: tính từ lần nạp file, báo nhật ký bắt đầu muộn hơn', s.calls.filter(c => c.action === 'stats').pop().range === 'batch'
+      && cards().length === 2 && h.$('staffNote').textContent.includes('Nhật ký bắt đầu ghi từ 09:30'), h.$('staffNote').textContent);
+
+    // Chọn khoảng khác khi khoảng trước chưa về: không bị số liệu cũ đè lên
+    s.hold('stats'); h.$('tabDay').value = yesterday; h.$('tabDay').dispatchEvent(new h.w.Event('change')); await tick(20);
+    const releaseOld = s.held.stats; delete s.held.stats;
+    h.$('tabToday').click(); await tick(40);
+    releaseOld(); await tick(40);
+    check('đổi khoảng liên tục: luôn hiện khoảng chọn sau cùng', h.$('tabToday').classList.contains('on') && h.$('staffList').textContent.includes('Chưa có ai lên kệ'));
+
+    // Lên kệ thật rồi xem lại
+    h.$('staffBack').click();
+    check('quay lại quét thùng', !h.$('viewScan').hidden && h.$('viewStaff').hidden);
+    h.typeBox('C9'); h.enterBox(); h.typeBin('111111'); h.binEnter(); await tick(60);
+    h.g('openStaff()'); await tick(40);
+    check('vừa lên kệ: hiện ngay trong hôm nay', cards().join() === 'TEST|1|1|—|0' && h.$('staffList').textContent.includes('vừa xong'), cards().join());
+
+    // Mất mạng khi đang xem: giữ số liệu cũ + báo
+    s.down = true; h.g('loadStaff()'); await tick(40);
+    check('mất mạng: giữ số liệu cũ, báo lỗi', cards().length === 1 && h.$('staffNote').textContent.includes('Mất kết nối'));
+    s.down = false;
+
+    // Khoá quản trị thì không xem tiếp được
+    h.g('openMenu()'); item('Khoá quản trị').click();
+    check('khoá quản trị: đóng màn theo dõi', h.$('viewStaff').hidden && !h.$('viewScan').hidden);
+    h.g('closeMenu()');
+
+    // ---- Quản lý sửa danh sách nhân viên ----
+    h.g('adminPin = "9999"'); h.g('openMenu()');
+    check('menu: báo chưa có danh sách', item('Danh sách nhân viên').textContent.includes('tự gõ tên'));
+    item('Danh sách nhân viên').click();
+    const sug = () => [...h.$('empSuggest').querySelectorAll('.emp-btn')].map(b => b.dataset.n).join();
+    check('danh sách: gợi ý tên đang có trên Sheet', sug() === 'OLD,TEST', sug());
+    h.$('empSuggest').querySelector('[data-n="TEST"]').click();
+    h.$('empText').value += '\nhuy\n sơn ,nv01';
+    h.$('btnEmpSave').click(); await tick(40);
+    check('danh sách: lưu đủ tên, viết hoa', s.employees.join() === 'HUY,NV01,SƠN,TEST', s.employees.join());
+    h.dlgBtn('Đã hiểu').click();
+    check('danh sách: lưu xong về màn quét, tên mình có trong danh sách nên không hỏi lại', !h.$('viewScan').hidden && h.$('setup').hidden);
+
+    // Tên nhân viên chứa HTML không được chạy
+    s.log.push([Date.now(), '<img src=x onerror=alert(1)>', 'Z1', 1, '', 'S10000001']);
+    h.g('openStaff()'); await tick(40);
+    check('tên có HTML: hiện dạng chữ', !h.$('staffList').querySelector('img'));
+    dm.window.close();
+
+    // Apps Script bản cũ
+    const s4 = makeServer(); s4.legacy = true;
+    const d4 = makeDom({ server: s4 }); const h4 = helpers(d4);
+    await tick(60);
+    h4.g('adminPin = "9999"'); h4.g('openStaff()'); await tick(40);
+    check('bản cũ: màn theo dõi nhắc deploy lại', h4.$('staffNote').textContent.includes('Dán lại Code.gs'));
+    d4.window.close();
   }
 
   // ================= Khu L10 =================

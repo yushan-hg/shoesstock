@@ -52,6 +52,20 @@ git push -u origin main
 - Mở một thùng thì app hỏi Sheet vị trí mới nhất của thùng đó; mỗi 20 giây app tự lấy vị trí kệ mới nhất của mọi thùng.
 - Khi lưu, app gửi kèm vị trí kệ mà nó đang thấy. Sheet đã bị người khác đổi trước thì server không ghi đè mà báo lại để người dùng chọn.
 
+## Theo dõi nhân viên
+
+Menu ☰ → Mở quản trị (PIN):
+
+- **Danh sách nhân viên**: nhập mỗi dòng một tên. Có danh sách thì nhân viên chọn tên, không tự gõ. Danh sách trống thì tự gõ như cũ. Danh sách lưu ở Script Properties (`EMPLOYEES`).
+- **Theo dõi nhân viên**: số thùng, số hộp, thùng/giờ, số lần chuyển kệ, theo hôm nay / đợt hàng / ngày bất kỳ. Chạm vào tên để xem từng thùng.
+
+Số liệu lấy từ sheet **Nhật ký**, Apps Script tự tạo ở lần lên kệ đầu tiên:
+
+- Mỗi lần lên kệ hoặc chuyển kệ là một dòng. Nạp file mới không xoá nhật ký.
+- "Thời gian" là lúc bấm Lưu, kể cả khi máy mất mạng và gửi trễ. "Ghi lên Sheet lúc" là lúc Sheet nhận được.
+- Không đổi thứ tự cột, không sắp xếp lại và không xoá dòng tiêu đề: thống kê đọc theo vị trí cột và từ dưới lên.
+- File xuất chỉ có sheet dữ liệu, không kèm Nhật ký.
+
 ## Chạy bài thử
 
 Không gọi Google thật: server dùng Sheet giả, giao diện chạy trong trình duyệt giả (jsdom).

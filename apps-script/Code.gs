@@ -8,6 +8,7 @@
 // =====================================================================
 
 var SHEET_NAME = '工作表1';
+var LOG_SHEET_NAME = 'Nhật ký';   // mỗi lần lên kệ / chuyển kệ là một dòng, nạp file mới không xoá
 
 // GET: trả về toàn bộ dữ liệu (dùng để test nhanh trên trình duyệt)
 function doGet(e) {
@@ -30,7 +31,7 @@ function doPost(e) {
     case 'updateLocation':
       return jsonOut(withLock(function() {
         return updateLocations([{ boxId: req.boxId, bin: req.bin, operator: req.operator,
-                                  forceOverwrite: req.forceOverwrite, expectBin: req.expectBin }])[0];
+                                  forceOverwrite: req.forceOverwrite, expectBin: req.expectBin, ageMs: req.ageMs }])[0];
       }));
 
     case 'updateBatch':
@@ -60,6 +61,16 @@ function doPost(e) {
     case 'exportFile':
       if (!isValidPin(req.pin)) return jsonOut({ success: false, message: "Sai mã PIN Admin!" });
       return jsonOut(exportFile());
+
+    case 'setEmployees':
+      if (!isValidPin(req.pin)) return jsonOut({ success: false, message: "Sai mã PIN Admin!" });
+      return jsonOut(withLock(function() {
+        return setEmployees(req.names);
+      }));
+
+    case 'stats':
+      if (!isValidPin(req.pin)) return jsonOut({ success: false, message: "Sai mã PIN Admin!" });
+      return jsonOut(getStaffLog(req));
 
     default:
       return jsonOut({ success: false, message: "Action không hợp lệ: " + req.action });
@@ -98,7 +109,7 @@ function loadAllWarehouseData() {
 
     var lastRow = sheet.getLastRow();
     if (lastRow <= 1) {
-      return { success: true, items: [] };
+      return { success: true, items: [], employees: getEmployees_() };
     }
 
     var data = sheet.getRange(1, 1, lastRow, 7).getValues();
@@ -119,7 +130,7 @@ function loadAllWarehouseData() {
       });
     }
 
-    return { success: true, items: items, fileName: getImportFileName_() };
+    return { success: true, items: items, fileName: getImportFileName_(), employees: getEmployees_() };
   } catch (err) {
     return { success: false, message: err.toString() };
   }
@@ -157,7 +168,7 @@ function getBinsSnapshot() {
         boxes[seen[id]] = [id, bin, String(data[i][4] || "").trim(), formatShortTime_(data[i][5])];
       }
     }
-    return { success: true, rows: data.length, boxes: boxes, fileName: getImportFileName_() };
+    return { success: true, rows: data.length, boxes: boxes, fileName: getImportFileName_(), employees: getEmployees_() };
   } catch (err) {
     return { success: false, message: err.toString() };
   }
@@ -229,45 +240,54 @@ function updateLocations(list) {
     var lastRow = sheet.getLastRow();
     if (lastRow <= 1) return failAll("Bảng tính không có dữ liệu!");
 
-    // Đọc cột B (mã thùng) một lần cho cả lô
-    var index = indexBoxRows_(sheet, lastRow);
+    // Đọc cột A..D (đơn nhập, mã thùng, mã hàng, số lượng) một lần cho cả lô
+    var index = indexBoxInfo_(sheet, lastRow);
+    var logRows = [];
 
     var now = new Date();
     var nowStr = Utilities.formatDate(now, "Asia/Taipei", "yyyy-MM-dd HH:mm:ss");
     var nowShort = Utilities.formatDate(now, "Asia/Taipei", "HH:mm dd/MM");
-    return list.map(function(item) {
+    var results = list.map(function(item) {
       try {
-        return applyLocation_(sheet, index, item || {}, nowStr, nowShort);
+        return applyLocation_(sheet, index, item || {}, now, nowStr, nowShort, logRows);
       } catch (err) {
         return { success: false, message: err.toString() };
       }
     });
+    // Ghi nhật ký lỗi thì vẫn coi là đã lên kệ: vị trí kệ quan trọng hơn
+    try {
+      appendLog_(logRows);
+    } catch (err) {
+      console.error("Không ghi được nhật ký: " + err);
+    }
+    return results;
   } catch (err) {
     return failAll(err.toString());
   }
 }
 
-function applyLocation_(sheet, index, item, nowStr, nowShort) {
+function applyLocation_(sheet, index, item, now, nowStr, nowShort, logRows) {
   var cleanBoxId = String(item.boxId || "").trim().toUpperCase();
   var cleanBin = String(item.bin || "").trim().toUpperCase();
-  var cleanOperator = String(item.operator || "").trim();
+  var cleanOperator = cleanName_(item.operator);
 
   if (!cleanBoxId || !cleanBin) {
     return { success: false, message: "Mã thùng hoặc vị trí kệ không hợp lệ!" };
   }
 
-  var rows = index[cleanBoxId];
-  if (!rows || !rows.length) {
+  var info = index[cleanBoxId];
+  if (!info) {
     return { success: false, message: "Không tìm thấy mã thùng để cập nhật!" };
   }
+  var rows = info.rows;
   var runs = toRuns_(rows);
+  var cur = readCurrentBin_(sheet, runs, false);
 
   // Chống ghi đè: máy gửi kèm expectBin = vị trí kệ nó đang thấy ("" = chưa lên kệ).
   // Chỉ ghi khi trong Sheet vẫn đúng vị trí đó; người khác đã đổi trước thì báo trùng.
   // Máy bản cũ không gửi expectBin: forceOverwrite thì ghi luôn, không thì chỉ ghi khi chưa có kệ.
   var hasExpect = item.expectBin !== undefined && item.expectBin !== null;
   if (hasExpect || !item.forceOverwrite) {
-    var cur = readCurrentBin_(sheet, runs, false);
     var expected = hasExpect ? String(item.expectBin).trim().toUpperCase() : "";
     if (cur.bin.toUpperCase() !== expected) {
       return {
@@ -287,7 +307,27 @@ function applyLocation_(sheet, index, item, nowStr, nowShort) {
     sheet.getRange(runs[w][0], 5, runs[w][1], 3).setValues(vals);
   }
 
+  // Lưu lại đúng kệ cũ thì không phải một lần lên kệ, không ghi nhật ký
+  if (cur.bin.toUpperCase() !== cleanBin) {
+    logRows.push([pressedAt_(now, item.ageMs), cleanOperator, cleanBoxId, info.inboundNo, info.qty,
+                  cur.bin, cleanBin, cleanBin.slice(0, 3), getImportFileName_(), now]);
+  }
+
   return { success: true, count: rows.length, nowStr: nowShort };
+}
+
+// Mã thùng -> { rows, inboundNo, qty (tổng số hộp của thùng) }
+function indexBoxInfo_(sheet, lastRow) {
+  var data = sheet.getRange(2, 1, lastRow - 1, 4).getValues();
+  var index = {};
+  for (var i = 0; i < data.length; i++) {
+    var id = String(data[i][1]).trim().toUpperCase();
+    if (!id) continue;
+    if (!index[id]) index[id] = { rows: [], inboundNo: String(data[i][0] || "").trim(), qty: 0 };
+    index[id].rows.push(i + 2);
+    index[id].qty += Number(data[i][3]) || 0;
+  }
+  return index;
 }
 
 // Gom các số dòng liền nhau thành đoạn [dòng đầu, số dòng] để ghi một lần
@@ -327,6 +367,8 @@ function importDataWithStyles(payload) {
     }
     // Giữ tên file đã nạp: app hiện tên này, và xuất file ra cũng mang tên này
     PropertiesService.getScriptProperties().setProperty('IMPORT_FILE_NAME', String(payload.fileName || "").trim());
+    // Mốc bắt đầu đợt hàng, để thống kê nhân viên theo đợt
+    PropertiesService.getScriptProperties().setProperty('IMPORT_AT', String(new Date().getTime()));
     return { success: true, count: rows.length };
   } catch (err) {
     return { success: false, message: err.toString() };
@@ -343,10 +385,11 @@ function exportFileName_() {
   return name.replace(/\.(xlsx|xlsm|xls|csv)$/i, "") + ".xlsx";
 }
 
-// 4. Lấy link xuất file trực tiếp từ Google Sheets
+// 4. Lấy link xuất file trực tiếp từ Google Sheets (gid: chỉ sheet dữ liệu, không kèm Nhật ký)
 function getExportDownloadUrl() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  return "https://docs.google.com/spreadsheets/d/" + ss.getId() + "/export?format=xlsx";
+  var sheet = ss.getSheetByName(SHEET_NAME);
+  return "https://docs.google.com/spreadsheets/d/" + ss.getId() + "/export?format=xlsx" + (sheet ? "&gid=" + sheet.getSheetId() : "");
 }
 
 // 5. Tạo file .xlsx (giữ màu) ngay trên server để máy tải về đúng tên file đã nạp.
@@ -366,5 +409,126 @@ function exportFile() {
     return { success: true, fileName: exportFileName_(), base64: Utilities.base64Encode(resp.getBlob().getBytes()) };
   } catch (err) {
     return { success: true, url: getExportDownloadUrl(), fileName: exportFileName_(), message: err.toString() };
+  }
+}
+
+// 6. THEO DÕI NHÂN VIÊN
+
+// Tên nhân viên viết thống nhất: in hoa, gộp khoảng trắng, dấu tiếng Việt dạng dựng sẵn.
+// Bỏ ký tự đầu = + - @ để Sheet không hiểu nhầm thành công thức.
+function cleanName_(name) {
+  return String(name || "").normalize("NFC").replace(/\s+/g, " ").replace(/^[=+\-@\s]+/, "").trim().toUpperCase();
+}
+
+function getEmployees_() {
+  try {
+    var list = JSON.parse(PropertiesService.getScriptProperties().getProperty('EMPLOYEES') || "[]");
+    return Array.isArray(list) ? list : [];
+  } catch (err) {
+    return [];
+  }
+}
+
+// Lưu danh sách nhân viên (danh sách trống = cho tự gõ tên như cũ)
+function setEmployees(names) {
+  try {
+    var seen = {};
+    var list = [];
+    (names || []).forEach(function(name) {
+      var clean = cleanName_(name).slice(0, 40);
+      if (!clean || seen[clean]) return;
+      seen[clean] = true;
+      list.push(clean);
+    });
+    list.sort(function(a, b) { return a.localeCompare(b, "vi"); });
+    PropertiesService.getScriptProperties().setProperty('EMPLOYEES', JSON.stringify(list));
+    return { success: true, employees: list };
+  } catch (err) {
+    return { success: false, message: err.toString() };
+  }
+}
+
+// Lúc nhân viên bấm Lưu. Máy gửi "đã bấm cách đây bao lâu" thay vì giờ của máy,
+// nên máy mất mạng hay sai đồng hồ thì giờ trong nhật ký vẫn đúng.
+function pressedAt_(now, ageMs) {
+  var age = Number(ageMs);
+  var max = 7 * 24 * 3600 * 1000;
+  if (!(age > 0)) age = 0;
+  return new Date(now.getTime() - Math.min(age, max));
+}
+
+var LOG_HEADERS = ['Thời gian', 'Nhân viên', 'Mã thùng', 'Đơn nhập', 'Số hộp', 'Kệ cũ', 'Kệ mới', 'Khu vực', 'File', 'Ghi lên Sheet lúc'];
+
+function getLogSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var log = ss.getSheetByName(LOG_SHEET_NAME);
+  if (log) return log;
+  log = ss.insertSheet(LOG_SHEET_NAME, ss.getNumSheets());   // để cuối, sheet dữ liệu vẫn đứng đầu
+  log.appendRow(LOG_HEADERS);
+  log.getRange(1, 1, 1, LOG_HEADERS.length).setFontWeight('bold');
+  log.setFrozenRows(1);
+  var rows = log.getMaxRows() - 1;
+  log.getRange(2, 1, rows, 1).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  log.getRange(2, 10, rows, 1).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  log.getRange(2, 2, rows, 3).setNumberFormat('@');          // tên, mã thùng, đơn nhập: giữ nguyên chữ
+  return log;
+}
+
+function appendLog_(logRows) {
+  if (!logRows.length) return;
+  var log = getLogSheet_();
+  var start = log.getLastRow() + 1;
+  var missing = start + logRows.length - 1 - log.getMaxRows();
+  if (missing > 0) log.insertRowsAfter(log.getMaxRows(), missing + 500);   // dòng mới theo định dạng dòng trên
+  log.getRange(start, 1, logRows.length, LOG_HEADERS.length).setValues(logRows);
+}
+
+// Nhật ký cho màn Nhân viên. req.range = 'batch': từ lần nạp file gần nhất; không thì req.from .. req.to (ms).
+// Trả về rows [giờ bấm (ms), nhân viên, thùng, số hộp, kệ cũ, kệ mới] và laterMoves: thùng bị chuyển kệ sau khoảng đang xem.
+var LOG_CHUNK = 5000;
+var LOG_MAX_READ = 50000;
+
+function getStaffLog(req) {
+  try {
+    var now = new Date().getTime();
+    var importAt = Number(PropertiesService.getScriptProperties().getProperty('IMPORT_AT')) || 0;
+    var from = req.range === 'batch' ? importAt : (Number(req.from) || 0);
+    var to = Number(req.to) || Infinity;
+    var out = { success: true, now: now, from: from, fileName: getImportFileName_(), logStart: 0, rows: [], laterMoves: {}, truncated: false };
+
+    var log = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(LOG_SHEET_NAME);
+    var lastRow = log ? log.getLastRow() : 0;
+    if (lastRow <= 1) return out;
+    out.logStart = new Date(log.getRange(2, 10, 1, 1).getValues()[0][0]).getTime() || 0;
+
+    // Đọc từ dưới lên. Cột "Ghi lên Sheet lúc" luôn tăng dần và không sớm hơn giờ bấm,
+    // nên gặp dòng ghi trước 'from' là dừng được, nhật ký dài cũng không chậm.
+    var later = {};
+    var end = lastRow;
+    var read = 0;
+    while (end > 1) {
+      if (read >= LOG_MAX_READ) { out.truncated = true; break; }
+      var start = Math.max(2, end - LOG_CHUNK + 1);
+      var data = log.getRange(start, 1, end - start + 1, LOG_HEADERS.length).getValues();
+      read += data.length;
+      var done = false;
+      for (var i = data.length - 1; i >= 0; i--) {
+        var written = new Date(data[i][9]).getTime();
+        if (written < from) { done = true; break; }
+        var at = new Date(data[i][0]).getTime();
+        if (!at || at < from) continue;
+        var box = String(data[i][2]);
+        var row = [at, String(data[i][1]), box, Number(data[i][4]) || 0, String(data[i][5]), String(data[i][6])];
+        if (at >= to) later[box] = [at, row[1], row[5]];     // đọc ngược nên còn lại lần chuyển sớm nhất
+        else out.rows.push(row);
+      }
+      if (done) break;
+      end = start - 1;
+    }
+    out.rows.sort(function(a, b) { return a[0] - b[0]; });
+    out.rows.forEach(function(r) { if (later[r[2]]) out.laterMoves[r[2]] = later[r[2]]; });
+    return out;
+  } catch (err) {
+    return { success: false, message: err.toString() };
   }
 }
