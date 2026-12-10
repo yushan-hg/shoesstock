@@ -127,7 +127,8 @@ input { font-family: inherit; }
 .staff-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .staff-name { font-size: 17px; font-weight: 700; word-break: break-word; }
 .staff-last { flex-shrink: 0; font-size: 13px; color: var(--text-2); }
-.staff-nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+.staff-nums { display: grid; grid-template-columns: repeat(5, auto); justify-content: space-between; gap: 6px; margin-top: 8px; }
+.staff-nums .bad, .staff-nums .bad b { color: var(--err); }
 .staff-nums b { display: block; font-size: 20px; font-weight: 700; }
 .staff-nums span { font-size: 12px; color: var(--text-2); }
 .staff-log { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
@@ -477,8 +478,8 @@ button:focus-visible, .tab-day:focus-within { outline: 3px solid var(--accent); 
 
   /* Mỗi nhân viên một dòng, các cột số thẳng hàng để so sánh */
   #staffList { grid-template-columns: 1fr; gap: 8px; }
-  .staff-card { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); align-items: center; gap: 20px; padding: 12px 18px; }
-  .staff-nums { margin-top: 0; grid-template-columns: 5fr 5fr 7fr 7fr; }
+  .staff-card { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); align-items: center; gap: 16px; padding: 12px 18px; }
+  .staff-nums { margin-top: 0; grid-template-columns: 5fr 5fr 7fr 7fr 5fr; justify-content: normal; }
   .staff-nums > span { display: flex; align-items: baseline; justify-content: flex-end; gap: 5px; }
   .staff-nums b { display: inline; }
   .log-row { padding: 10px 18px; gap: 18px; }
@@ -519,8 +520,8 @@ body[data-page="admin"] {
 .warnbar { margin: 0 0 14px; border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn); font-size: 14px; }
 .warnbar a { color: inherit; font-weight: 600; }
 
-/* Điện thoại, máy tính bảng dọc: 4 mục nằm ngang. Màn rộng: menu bên trái, dùng chung kiểu .side */
-.anav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 12px 0 16px; }
+/* Điện thoại, máy tính bảng dọc: 5 mục nằm ngang. Màn rộng: menu bên trái, dùng chung kiểu .side */
+.anav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 12px 0 16px; }
 .anav .long { display: none; }
 @media (max-width: 999px) {
   .anav .menu-item {
@@ -529,7 +530,8 @@ body[data-page="admin"] {
   }
   .anav .menu-item .ic { width: auto; height: auto; background: none; font-size: 18px; }
   .anav .menu-item .tx { flex: none; }
-  .anav .menu-item .tx b { font-size: 13px; }
+  .anav .menu-item .tx b { font-size: 12px; white-space: nowrap; }
+  .anav .menu-item { overflow: hidden; }
   .anav .menu-item .tx small, .anav .worker-link { display: none; }
   .anav .menu-item[aria-current] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
 }
@@ -563,4 +565,45 @@ body[data-page="admin"] {
   .file-card .cta { margin-top: auto; }
   .file-card p:last-of-type { margin-bottom: 14px; }
   .file-card.wide { grid-column: 1 / -1; }
+}
+
+/* TÌM & SỬA THÙNG */
+.okbar { margin: 0 0 14px; border-color: #b9e0c6; background: var(--ok-bg); color: var(--ok); font-weight: 600; }
+.box-grid { display: grid; gap: 14px; }
+.acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.act {
+  min-height: 64px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--line-strong);
+  background: var(--surface); text-align: left;
+}
+.act b { display: block; font-size: 15px; font-weight: 600; }
+.act small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--text-2); }
+.act:active { border-color: var(--accent); background: var(--accent-soft); }
+.edit-form { padding: 14px; border-radius: 14px; border: 1.5px solid var(--accent); background: var(--surface); box-shadow: var(--shadow); }
+.edit-form h2 { margin: 0; font-size: 18px; font-weight: 700; }
+.edit-form .eyebrow { margin-top: 14px; }
+.edit-form .emp-grid { max-height: 180px; }
+.edit-form .emp-btn { min-height: 42px; padding: 0 12px; font-size: 14px; text-align: left; }
+.edit-form .setup-name { height: 50px; font-size: 16px; }
+.edit-form .ef-input { display: block; width: 100%; margin-top: 8px; }
+.edit-form .ef-reason { margin-top: 8px; font-weight: 400; text-transform: none; }
+#efOthers:not(:empty) { margin-top: 8px; }
+.edit-form .hint { margin-top: 14px; }
+.edit-form .hint b { color: var(--text); }
+button.log-row { width: 100%; border-width: 0 0 1px; border-style: solid; border-color: var(--line); background: none; font: inherit; text-align: left; }
+button.log-row:active { background: var(--surface-2); }
+.log-edit { background: var(--warn-bg); }
+.log-bin.off { color: var(--text-3); text-decoration: line-through; }
+.pill-bad { padding: 1px 8px; background: var(--err-bg); color: var(--err); font-size: 12px; }
+@media (hover: hover) and (pointer: fine) {
+  .act:hover { border-color: var(--accent); }
+  button.log-row:hover { background: var(--surface-2); }
+}
+@media (max-width: 359px) {
+  .anav { gap: 4px; }
+  .anav .menu-item .tx b { font-size: 11px; }
+  .staff-nums span { font-size: 11px; }
+  .staff-nums b { font-size: 18px; }
+}
+@media (min-width: 700px) {
+  .box-grid { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 20px; align-items: start; }
 }

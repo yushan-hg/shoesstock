@@ -72,6 +72,16 @@ function doPost(e) {
       if (!isValidPin(req.pin)) return jsonOut({ success: false, message: "Sai mã PIN Admin!" });
       return jsonOut(getStaffLog(req));
 
+    case 'boxHistory':
+      if (!isValidPin(req.pin)) return jsonOut({ success: false, message: "Sai mã PIN Admin!" });
+      return jsonOut(getBoxHistory(req.boxId));
+
+    case 'adminEdit':
+      if (!isValidPin(req.pin)) return jsonOut({ success: false, message: "Sai mã PIN Admin!" });
+      return jsonOut(withLock(function() {
+        return adminEdit(req);
+      }));
+
     default:
       return jsonOut({ success: false, message: "Action không hợp lệ: " + req.action });
   }
@@ -457,7 +467,9 @@ function pressedAt_(now, ageMs) {
   return new Date(now.getTime() - Math.min(age, max));
 }
 
-var LOG_HEADERS = ['Thời gian', 'Nhân viên', 'Mã thùng', 'Đơn nhập', 'Số hộp', 'Kệ cũ', 'Kệ mới', 'Khu vực', 'File', 'Ghi lên Sheet lúc'];
+// 4 cột cuối chỉ có ở dòng quản lý sửa, dòng của nhân viên để trống
+var LOG_HEADERS = ['Thời gian', 'Nhân viên', 'Mã thùng', 'Đơn nhập', 'Số hộp', 'Kệ cũ', 'Kệ mới', 'Khu vực', 'File', 'Ghi lên Sheet lúc',
+                   'Quản lý sửa', 'Lý do', 'Tính lỗi cho', 'Đổi sang nhân viên'];
 
 function getLogSheet_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -474,17 +486,37 @@ function getLogSheet_() {
   return log;
 }
 
+// Sheet Nhật ký tạo từ trước khi có phần quản lý sửa: thêm tiêu đề 4 cột cuối
+function addEditHeaders_(log) {
+  var first = 11;
+  var n = LOG_HEADERS.length - first + 1;
+  var missing = LOG_HEADERS.length - log.getMaxColumns();
+  if (missing > 0) log.insertColumnsAfter(log.getMaxColumns(), missing);
+  var range = log.getRange(1, first, 1, n);
+  if (range.getValues()[0][0]) return;
+  range.setValues([LOG_HEADERS.slice(first - 1)]);
+  range.setFontWeight('bold');
+}
+
 function appendLog_(logRows) {
   if (!logRows.length) return;
   var log = getLogSheet_();
   var start = log.getLastRow() + 1;
   var missing = start + logRows.length - 1 - log.getMaxRows();
   if (missing > 0) log.insertRowsAfter(log.getMaxRows(), missing + 500);   // dòng mới theo định dạng dòng trên
-  log.getRange(start, 1, logRows.length, LOG_HEADERS.length).setValues(logRows);
+  log.getRange(start, 1, logRows.length, logRows[0].length).setValues(logRows);
+}
+
+// Một dòng nhật ký gửi về máy:
+// [giờ bấm (ms), người, thùng, số hộp, kệ cũ, kệ mới, quản lý sửa gì, tính lỗi cho, đổi sang nhân viên, lý do, số dòng]
+// Số dòng = thứ tự Sheet nhận được, dùng để biết lần nào trước lần nào sau
+function logRow_(d, rowNo) {
+  return [new Date(d[0]).getTime(), String(d[1]), String(d[2]), Number(d[4]) || 0, String(d[5]), String(d[6]),
+          String(d[10] || ""), String(d[12] || ""), String(d[13] || ""), String(d[11] || ""), rowNo];
 }
 
 // Nhật ký cho màn Nhân viên. req.range = 'batch': từ lần nạp file gần nhất; không thì req.from .. req.to (ms).
-// Trả về rows [giờ bấm (ms), nhân viên, thùng, số hộp, kệ cũ, kệ mới] và laterMoves: thùng bị chuyển kệ sau khoảng đang xem.
+// Trả về rows (xem logRow_) và later: những lần chuyển kệ, quản lý sửa sau khoảng đang xem của các thùng trong rows.
 var LOG_CHUNK = 5000;
 var LOG_MAX_READ = 50000;
 
@@ -494,7 +526,7 @@ function getStaffLog(req) {
     var importAt = Number(PropertiesService.getScriptProperties().getProperty('IMPORT_AT')) || 0;
     var from = req.range === 'batch' ? importAt : (Number(req.from) || 0);
     var to = Number(req.to) || Infinity;
-    var out = { success: true, now: now, from: from, fileName: getImportFileName_(), logStart: 0, rows: [], laterMoves: {}, truncated: false };
+    var out = { success: true, now: now, from: from, fileName: getImportFileName_(), logStart: 0, rows: [], later: [], truncated: false };
 
     var log = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(LOG_SHEET_NAME);
     var lastRow = log ? log.getLastRow() : 0;
@@ -503,13 +535,14 @@ function getStaffLog(req) {
 
     // Đọc từ dưới lên. Cột "Ghi lên Sheet lúc" luôn tăng dần và không sớm hơn giờ bấm,
     // nên gặp dòng ghi trước 'from' là dừng được, nhật ký dài cũng không chậm.
-    var later = {};
+    var cols = Math.min(LOG_HEADERS.length, log.getMaxColumns());
+    var later = [];
     var end = lastRow;
     var read = 0;
     while (end > 1) {
       if (read >= LOG_MAX_READ) { out.truncated = true; break; }
       var start = Math.max(2, end - LOG_CHUNK + 1);
-      var data = log.getRange(start, 1, end - start + 1, LOG_HEADERS.length).getValues();
+      var data = log.getRange(start, 1, end - start + 1, cols).getValues();
       read += data.length;
       var done = false;
       for (var i = data.length - 1; i >= 0; i--) {
@@ -517,16 +550,166 @@ function getStaffLog(req) {
         if (written < from) { done = true; break; }
         var at = new Date(data[i][0]).getTime();
         if (!at || at < from) continue;
-        var box = String(data[i][2]);
-        var row = [at, String(data[i][1]), box, Number(data[i][4]) || 0, String(data[i][5]), String(data[i][6])];
-        if (at >= to) later[box] = [at, row[1], row[5]];     // đọc ngược nên còn lại lần chuyển sớm nhất
-        else out.rows.push(row);
+        (at >= to ? later : out.rows).push(logRow_(data[i], start + i));
       }
       if (done) break;
       end = start - 1;
     }
-    out.rows.sort(function(a, b) { return a[0] - b[0]; });
-    out.rows.forEach(function(r) { if (later[r[2]]) out.laterMoves[r[2]] = later[r[2]]; });
+    out.rows.sort(function(a, b) { return a[0] - b[0] || a[10] - b[10]; });
+    var shown = {};
+    out.rows.forEach(function(r) { shown[r[2]] = true; });
+    out.later = later.filter(function(r) { return shown[r[2]]; });
+    return out;
+  } catch (err) {
+    return { success: false, message: err.toString() };
+  }
+}
+
+// 7. QUẢN LÝ SỬA KHI NHÂN VIÊN LÊN SAI
+// Không sửa, không xoá dòng nhật ký cũ: mỗi lần sửa thêm dòng mới ghi rõ sửa gì, lý do, tính lỗi cho ai.
+
+var MANAGER_NAME = 'QUẢN LÝ';
+var EDIT_TYPES = { bin: 'Sửa kệ', clear: 'Bỏ lên kệ', swap: 'Đổi chỗ', operator: 'Đổi người' };
+
+// Tình trạng hiện tại của một thùng trên Sheet dữ liệu; null nếu không có thùng
+function readBox_(sheet, index, boxId) {
+  var id = String(boxId || "").trim().toUpperCase();
+  var info = index[id];
+  if (!info) return null;
+  var runs = toRuns_(info.rows);
+  var box = { id: id, info: info, runs: runs, bin: "", operator: "", updatedTime: "", mixed: false };
+  var bins = {};
+  runs.forEach(function(run) {
+    sheet.getRange(run[0], 5, run[1], 3).getValues().forEach(function(v) {
+      var bin = String(v[0] || "").trim();
+      bins[bin.toUpperCase()] = true;
+      if (bin && !box.bin) {
+        box.bin = bin;
+        box.operator = String(v[1] || "").trim();
+        box.updatedTime = formatShortTime_(v[2]);
+      }
+    });
+  });
+  box.mixed = Object.keys(bins).length > 1;
+  return box;
+}
+
+function boxState_(box) {
+  return { boxId: box.id, bin: box.bin, operator: box.operator, updatedTime: box.updatedTime, mixed: box.mixed };
+}
+
+function writeBox_(sheet, box, col, values) {
+  box.runs.forEach(function(run) {
+    var rows = [];
+    for (var i = 0; i < run[1]; i++) rows.push(values);
+    sheet.getRange(run[0], col, run[1], values.length).setValues(rows);
+  });
+}
+
+// Tình trạng hiện tại và toàn bộ nhật ký của một thùng, cũ trước mới sau
+function getBoxHistory(boxId) {
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getSheetByName(SHEET_NAME);
+    var lastRow = sheet ? sheet.getLastRow() : 0;
+    var box = lastRow > 1 ? readBox_(sheet, indexBoxInfo_(sheet, lastRow), boxId) : null;
+    if (!box) return { success: true, found: false };
+
+    var out = { success: true, found: true, now: new Date().getTime(), box: boxState_(box), log: [] };
+    var log = ss.getSheetByName(LOG_SHEET_NAME);
+    var lastLog = log ? log.getLastRow() : 0;
+    if (lastLog <= 1) return out;
+    // Đọc riêng cột mã thùng để tìm dòng, rồi mới đọc đủ cột của các dòng đó
+    var ids = log.getRange(2, 3, lastLog - 1, 1).getValues();
+    var found = [];
+    for (var i = 0; i < ids.length; i++) if (String(ids[i][0]).trim().toUpperCase() === box.id) found.push(i + 2);
+    var cols = Math.min(LOG_HEADERS.length, log.getMaxColumns());
+    toRuns_(found).forEach(function(run) {
+      log.getRange(run[0], 1, run[1], cols).getValues().forEach(function(d, k) { out.log.push(logRow_(d, run[0] + k)); });
+    });
+    return out;
+  } catch (err) {
+    return { success: false, message: err.toString() };
+  }
+}
+
+// req: type (bin | clear | swap | operator), boxId, expectBin, expectOperator, reason, blame (tên người bị tính lỗi, trống = không tính)
+//   bin: thêm bin. swap: thêm otherId, otherExpectBin. operator: thêm operator.
+function adminEdit(req) {
+  try {
+    var label = EDIT_TYPES[req.type];
+    var reason = String(req.reason || "").replace(/\s+/g, " ").replace(/^[=+\-@\s]+/, "").trim().slice(0, 200);
+    if (!label) return { success: false, message: "Không rõ kiểu sửa!" };
+    if (!reason) return { success: false, message: "Cần ghi lý do sửa!" };
+
+    var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
+    var lastRow = sheet ? sheet.getLastRow() : 0;
+    var index = lastRow > 1 ? indexBoxInfo_(sheet, lastRow) : {};
+    var box = readBox_(sheet, index, req.boxId);
+    if (!box) return { success: false, message: "Không tìm thấy thùng này trên Sheet!" };
+
+    // Chỉ sửa khi thùng vẫn đúng như quản lý đang thấy trên màn hình
+    var changed = function(b, expectBin) {
+      return { success: false, conflict: true, box: boxState_(b),
+               message: "Thùng " + b.id + " vừa có thay đổi, đang ở kệ " + (b.bin || "(trống)") + ". Xem lại rồi sửa." };
+    };
+    if (box.bin.toUpperCase() !== String(req.expectBin || "").trim().toUpperCase()) return changed(box);
+    if (req.type === 'operator' && cleanName_(box.operator) !== cleanName_(req.expectOperator)) return changed(box);
+    if (!box.bin) return { success: false, message: "Thùng này chưa lên kệ!" };
+
+    var now = new Date();
+    var blame = cleanName_(req.blame);
+    var fileName = getImportFileName_();
+    var row = function(b, newBin, blameWho, newOperator) {
+      return [now, MANAGER_NAME, b.id, b.info.inboundNo, b.info.qty, b.bin, newBin, (newBin || b.bin).slice(0, 3), fileName, now,
+              label, reason, blameWho, newOperator];
+    };
+    var logRows = [];
+    var other = null;
+
+    if (req.type === 'bin') {
+      var bin = String(req.bin || "").trim().toUpperCase();
+      if (!/^[A-Z]\d{8}$/.test(bin)) return { success: false, message: "Vị trí kệ không hợp lệ!" };
+      if (bin === box.bin.toUpperCase() && !box.mixed) return { success: false, message: "Thùng đang ở đúng kệ này rồi!" };
+      logRows.push(row(box, bin, blame, ""));
+      writeBox_(sheet, box, 5, [bin, box.operator]);
+      box.bin = bin;
+    } else if (req.type === 'clear') {
+      logRows.push(row(box, "", blame, ""));
+      writeBox_(sheet, box, 5, ["", "", ""]);
+      box.bin = box.operator = box.updatedTime = "";
+    } else if (req.type === 'swap') {
+      other = readBox_(sheet, index, req.otherId);
+      if (!other || other.id === box.id) return { success: false, message: "Chưa chọn đúng thùng để đổi chỗ!" };
+      if (other.bin.toUpperCase() !== String(req.otherExpectBin || "").trim().toUpperCase()) return changed(other);
+      if (!other.bin) return { success: false, message: "Thùng " + other.id + " chưa lên kệ, không đổi chỗ được!" };
+      // Lẫn 2 thùng là một lỗi, nên chỉ ghi lỗi ở một dòng: dòng của thùng do người đó lên kệ
+      var onOther = blame !== cleanName_(box.operator) && blame === cleanName_(other.operator);
+      logRows.push(row(box, other.bin, onOther ? "" : blame, ""), row(other, box.bin, onOther ? blame : "", ""));
+      writeBox_(sheet, box, 5, [other.bin, box.operator]);
+      writeBox_(sheet, other, 5, [box.bin, other.operator]);
+      var keep = box.bin;
+      box.bin = other.bin;
+      other.bin = keep;
+      other.mixed = false;
+    } else {
+      var name = cleanName_(req.operator);
+      var employees = getEmployees_();
+      if (!name || (employees.length && employees.indexOf(name) === -1)) return { success: false, message: "Nhân viên không có trong danh sách!" };
+      if (name === cleanName_(box.operator)) return { success: false, message: "Thùng đang ghi đúng tên này rồi!" };
+      logRows.push(row(box, box.bin, blame, name));
+      writeBox_(sheet, box, 6, [name]);
+      box.operator = name;
+    }
+    if (req.type !== 'operator') box.mixed = false;
+
+    var out = { success: true, box: boxState_(box), other: other ? boxState_(other) : null, logged: true };
+    try {
+      addEditHeaders_(getLogSheet_());
+      appendLog_(logRows);
+    } catch (err) {
+      out.logged = false;       // đã sửa trên Sheet nhưng chưa ghi được nhật ký: báo để quản lý biết
+    }
     return out;
   } catch (err) {
     return { success: false, message: err.toString() };

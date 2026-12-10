@@ -20,7 +20,7 @@ const ITEMS = () => [
 // down = mất mạng; legacy = Apps Script bản cũ (chưa có updateBatch/bins/checkBox/expectBin);
 // noRealtime = có updateBatch nhưng chưa có bins/checkBox; hold(action) = giữ phản hồi lại để thử tình huống chạy đua
 function makeServer() {
-  const st = { calls: [], down: false, legacy: false, noRealtime: false, fail: null, held: {}, items: ITEMS(), fileName: '', employees: [], log: [], laterMoves: {}, importAt: 0, pin: '9999' };
+  const st = { calls: [], down: false, legacy: false, noRealtime: false, fail: null, held: {}, items: ITEMS(), fileName: '', employees: [], log: [], later: [], importAt: 0, pin: '9999' };
   st.current = (id) => {
     const rows = st.items.filter(i => i.boxId === id);
     const r = rows.find(x => x.bin) || rows[0];
@@ -62,7 +62,36 @@ function makeServer() {
         const from = req.range === 'batch' ? st.importAt : req.from;
         const to = req.to || Infinity;
         return { success: true, now: Date.now(), from, fileName: st.fileName, logStart: st.logStart === undefined ? (st.log[0] || [0])[0] : st.logStart,
-          rows: st.log.filter(r => r[0] >= from && r[0] < to).sort((a, b) => a[0] - b[0]), laterMoves: st.laterMoves, truncated: false };
+          rows: st.log.filter(r => r[0] >= from && r[0] < to).sort((a, b) => a[0] - b[0]), later: st.later, truncated: false };
+      }
+      case 'boxHistory': {
+        if (st.legacy) return nope;
+        if (req.pin !== st.pin) return { success: false, message: 'Sai mã PIN Admin!' };
+        const c = st.current(req.boxId);
+        if (!c) return { success: true, found: false };
+        return { success: true, found: true, now: Date.now(), box: { boxId: req.boxId, mixed: false, ...c }, log: st.log.filter(r => r[2] === req.boxId) };
+      }
+      case 'adminEdit': {
+        if (st.legacy) return nope;
+        if (req.pin !== st.pin) return { success: false, message: 'Sai mã PIN Admin!' };
+        const state = (id) => ({ boxId: id, mixed: false, ...st.current(id) });
+        const stale = [[req.boxId, req.expectBin], [req.otherId, req.otherExpectBin]].find(([id, bin]) => id && st.current(id).bin !== bin);
+        if (stale) return { success: false, conflict: true, box: state(stale[0]), message: 'Thùng ' + stale[0] + ' vừa có thay đổi.' };
+        const put = (id, bin, op, label, blame, newName) => {
+          const c = st.current(id);
+          st.log.push([Date.now(), 'QUẢN LÝ', id, 1, c.bin, bin, label, blame, newName, req.reason, st.log.length + 2]);
+          st.items.filter(i => i.boxId === id).forEach(i => { i.bin = bin; i.operator = op; if (!bin) i.updatedTime = ''; });
+        };
+        const cur = st.current(req.boxId);
+        if (req.type === 'bin') put(req.boxId, req.bin, cur.operator, 'Sửa kệ', req.blame, '');
+        if (req.type === 'clear') put(req.boxId, '', '', 'Bỏ lên kệ', req.blame, '');
+        if (req.type === 'operator') put(req.boxId, cur.bin, req.operator, 'Đổi người', req.blame, req.operator);
+        if (req.type === 'swap') {
+          const o = st.current(req.otherId);
+          put(req.boxId, o.bin, cur.operator, 'Đổi chỗ', req.blame, '');
+          put(req.otherId, cur.bin, o.operator, 'Đổi chỗ', '', '');
+        }
+        return { success: true, logged: !st.logBroken, box: state(req.boxId), other: req.otherId ? state(req.otherId) : null };
       }
       case 'exportUrl': return { success: true, url: 'https://docs.google.com/spreadsheets/d/X/export?format=xlsx' };
       case 'verifyPin': return { success: req.pin === st.pin };

@@ -9,7 +9,9 @@ function makeSheet(rows, gid = 0) {
   const data = rows.map(r => r.slice());
   const stats = { reads: 0, writes: 0, cellsWritten: 0 };
   return {
-    stats, data, maxRows: 1000, frozen: 0,
+    stats, data, maxRows: 1000, frozen: 0, maxCols: 26,
+    getMaxColumns() { return this.maxCols; },
+    insertColumnsAfter(after, n) { this.maxCols += n; },
     getSheetId: () => gid,
     getMaxRows() { return this.maxRows; },
     insertRowsAfter(after, n) { this.maxRows += n; },
@@ -190,15 +192,80 @@ check('nhật ký: lưu lẻ cũng ghi, tuổi âm coi như vừa bấm', log.da
 check('thống kê: cần PIN', !post({ action: 'stats', pin: '', range: 'batch' }).success);
 r = post({ action: 'stats', pin: '1234', from: t0 - 60 * MIN });
 check('thống kê: theo giờ, sắp theo lúc bấm', r.success && r.rows.length === 4 && r.rows.every((x, i) => !i || x[0] >= r.rows[i - 1][0]), j(r.rows));
-check('thống kê: dòng gọn [giờ, người, thùng, hộp, kệ cũ, kệ mới]', j(r.rows[0].slice(1)) === j(['HUY', 'A1', 12, '', 'S10000001']));
+check('thống kê: dòng gọn [giờ, người, thùng, hộp, kệ cũ, kệ mới, …, số dòng]', j(r.rows[0].slice(1)) === j(['HUY', 'A1', 12, '', 'S10000001', '', '', '', '', 2]), j(r.rows[0]));
 r = post({ action: 'stats', pin: '1234', from: t0 - 60 * MIN, to: t0 - 2 * MIN });
-check('thống kê ngày cũ: báo thùng bị chuyển kệ sau đó', r.rows.length === 2 && r.laterMoves.A1 && r.laterMoves.A1[1] === 'SƠN' && r.laterMoves.A1[2] === 'S10000009' && !r.laterMoves.A2, j(r.laterMoves));
+check('thống kê ngày cũ: báo thùng bị chuyển kệ sau đó', r.rows.length === 2 && r.later.length === 1 && r.later[0][1] === 'SƠN' && r.later[0][2] === 'A1' && r.later[0][5] === 'S10000009', j(r.later));
 
 // Nạp đợt mới: nhật ký còn nguyên, thống kê đợt bắt đầu lại
 props.IMPORT_AT = String(Date.now() + 1);
 check('đợt mới: thống kê đợt bắt đầu từ 0, nhật ký cũ còn nguyên', post({ action: 'stats', pin: '1234', range: 'batch' }).rows.length === 0 && log.data.length === 5);
 post({ action: 'import', pin: '1234', payload: { fileName: 'Đợt 2.xlsx', values: [['IN9', 'B1', 'S1', 1, '']] } });
 check('nạp file: không xoá nhật ký, ghi mốc đợt hàng', sheets['Nhật ký'].data.length === 5 && Math.abs(Number(props.IMPORT_AT) - Date.now()) < 2000);
+
+// ================= Quản lý sửa =================
+post({ action: 'setEmployees', pin: '1234', names: ['HUY', 'SƠN', 'AN'] });
+post({ action: 'import', pin: '1234', payload: { fileName: 'Đợt 3.xlsx', values: [
+  ['IN1', 'C1', 'S1', 5, ''], ['IN1', 'C2', 'S3', 4, ''], ['IN1', 'C1', 'S2', 7, ''], ['IN2', 'C3', 'S4', 9, ''], ['IN2', 'C4', 'S5', 1, '']] } });
+post({ action: 'updateBatch', items: [
+  { boxId: 'C1', bin: 'S10000001', operator: 'HUY', expectBin: '' }, { boxId: 'C2', bin: 'S10000002', operator: 'SƠN', expectBin: '' }, { boxId: 'C3', bin: 'S10000003', operator: 'HUY', expectBin: '' }] });
+const edit = (b) => post({ action: 'adminEdit', pin: '1234', reason: 'Gõ nhầm số kệ', ...b });
+const row = (id) => sheet.data.filter(x => x[1] === id).map(x => x.slice(4, 6).join('/')).join(' ');
+const lastLog = (n = 1) => log.data.slice(-n);
+let size = log.data.length;
+
+check('sửa: cần PIN', !post({ action: 'adminEdit', type: 'clear', boxId: 'C1', expectBin: 'S10000001', reason: 'x' }).success && !post({ action: 'boxHistory', boxId: 'C1' }).success && row('C1') === 'S10000001/HUY S10000001/HUY');
+check('sửa: phải có lý do', !edit({ type: 'clear', boxId: 'C1', expectBin: 'S10000001', reason: '  ' }).success);
+check('sửa kệ: sai định dạng bị từ chối', !edit({ type: 'bin', boxId: 'C1', expectBin: 'S10000001', bin: 'S1009' }).success);
+check('sửa kệ: trùng kệ cũ bị từ chối', !edit({ type: 'bin', boxId: 'C1', expectBin: 'S10000001', bin: 's10000001' }).success);
+r = edit({ type: 'bin', boxId: 'C1', expectBin: 'S10999999', bin: 'S10000011' });
+check('sửa: thùng vừa bị người khác đổi thì không ghi, trả tình trạng mới nhất', !r.success && r.conflict && r.box.bin === 'S10000001');
+check('sửa: thùng chưa lên kệ, thùng không có đều bị từ chối', !edit({ type: 'clear', boxId: 'C4', expectBin: '' }).success && !edit({ type: 'clear', boxId: 'ZZ', expectBin: '' }).success);
+check('các lần bị từ chối: Sheet và nhật ký không đổi', log.data.length === size && row('C1') === 'S10000001/HUY S10000001/HUY');
+
+const timeBefore = sheet.data.find(x => x[1] === 'C1')[6];
+r = edit({ type: 'bin', boxId: 'c1', expectBin: 'S10000001', bin: 's15000011', blame: 'huy' });
+check('sửa kệ: ghi đủ các dòng của thùng, giữ tên và giờ của nhân viên', r.success && r.logged && row('C1') === 'S15000011/HUY S15000011/HUY' && sheet.data.find(x => x[1] === 'C1')[6] === timeBefore && row('C2') === 'S10000002/SƠN', row('C1'));
+check('sửa kệ: nhật ký thêm dòng mới ghi rõ ai sửa, sửa gì, lý do, tính lỗi cho ai', j(lastLog()[0].slice(1, 9)) === j(['QUẢN LÝ', 'C1', 'IN1', 12, 'S10000001', 'S15000011', 'S15', 'Đợt 3.xlsx']) && j(lastLog()[0].slice(10)) === j(['Sửa kệ', 'Gõ nhầm số kệ', 'HUY', '']), j(lastLog()[0]));
+check('sổ nhật ký cũ: tự thêm tiêu đề 4 cột mới', j(log.data[0].slice(10)) === j(['Quản lý sửa', 'Lý do', 'Tính lỗi cho', 'Đổi sang nhân viên']));
+
+r = edit({ type: 'operator', boxId: 'C1', expectBin: 'S15000011', expectOperator: 'HUY', operator: 'LẠ', reason: 'Chọn nhầm tên' });
+check('đổi người: tên ngoài danh sách bị từ chối', !r.success && row('C1') === 'S15000011/HUY S15000011/HUY');
+r = edit({ type: 'operator', boxId: 'C1', expectBin: 'S15000011', expectOperator: 'SƠN', operator: 'AN', reason: 'Chọn nhầm tên' });
+check('đổi người: tên trên Sheet khác tên đang thấy thì không ghi', r.conflict && r.box.operator === 'HUY');
+r = edit({ type: 'operator', boxId: 'C1', expectBin: 'S15000011', expectOperator: 'HUY', operator: 'an', reason: '=Chọn nhầm tên' });
+check('đổi người: đổi tên, giữ kệ; lý do không thành công thức', r.success && row('C1') === 'S15000011/AN S15000011/AN' && lastLog()[0][13] === 'AN' && lastLog()[0][11] === 'Chọn nhầm tên');
+
+size = log.data.length;
+r = edit({ type: 'swap', boxId: 'C1', expectBin: 'S15000011', otherId: 'C4', otherExpectBin: '', reason: 'Lẫn 2 thùng' });
+check('đổi chỗ: thùng kia chưa lên kệ thì từ chối, không ghi nửa chừng', !r.success && log.data.length === size && row('C1') === 'S15000011/AN S15000011/AN');
+r = edit({ type: 'swap', boxId: 'C1', expectBin: 'S15000011', otherId: 'C2', otherExpectBin: 'S10000002', reason: 'Lẫn 2 thùng', blame: 'SƠN' });
+check('đổi chỗ: 2 thùng đổi kệ, tên người giữ nguyên', r.success && row('C1') === 'S10000002/AN S10000002/AN' && row('C2') === 'S15000011/SƠN' && r.box.bin === 'S10000002' && r.other.bin === 'S15000011', row('C1') + ' ' + row('C2'));
+check('đổi chỗ: ghi 2 dòng, chỉ tính 1 lỗi, ghi ở thùng của người làm sai', log.data.length === size + 2 && lastLog(2).map(x => x[2] + ':' + x[12]).join('|') === 'C1:|C2:SƠN');
+
+r = edit({ type: 'clear', boxId: 'C3', expectBin: 'S10000003', reason: 'Lên nhầm thùng', blame: 'HUY' });
+check('bỏ lên kệ: thùng thành chưa lên kệ', r.success && r.box.bin === '' && row('C3') === '/' && sheet.data.find(x => x[1] === 'C3')[6] === '');
+check('bỏ lên kệ: nhân viên lên kệ lại được như thùng mới', post({ action: 'updateBatch', items: [{ boxId: 'C3', bin: 'S10000033', operator: 'SƠN', expectBin: '' }] }).results[0].success);
+
+// Thùng có các dòng lệch nhau (sửa tay trên Sheet): sửa về đúng kệ cũ vẫn được
+sheet.data.filter(x => x[1] === 'C1')[1][4] = 'S10777777';
+r = post({ action: 'boxHistory', pin: '1234', boxId: 'C1' });
+check('lịch sử: báo thùng có các dòng lệch nhau', r.box.mixed === true);
+r = edit({ type: 'bin', boxId: 'C1', expectBin: 'S10000002', bin: 'S10000002', reason: 'Dòng lệch nhau' });
+check('dòng lệch: gom về một kệ', r.success && !r.box.mixed && row('C1') === 'S10000002/AN S10000002/AN');
+
+r = post({ action: 'boxHistory', pin: '1234', boxId: 'c1' });
+check('lịch sử: đủ và đúng thứ tự', r.found && r.log.map(x => x[1] + ':' + (x[6] || 'lên kệ')).join(' > ') === 'HUY:lên kệ > QUẢN LÝ:Sửa kệ > QUẢN LÝ:Đổi người > QUẢN LÝ:Đổi chỗ > QUẢN LÝ:Sửa kệ', r.log.map(x => x[1] + ':' + x[6]).join(' > '));
+check('lịch sử: không lẫn thùng khác, có lý do và người bị tính lỗi', r.log.every(x => x[2] === 'C1') && r.log[1][7] === 'HUY' && r.log[1][9] === 'Gõ nhầm số kệ');
+check('lịch sử: không có thùng', post({ action: 'boxHistory', pin: '1234', boxId: 'ZZ' }).found === false);
+r = post({ action: 'stats', pin: '1234', range: 'batch' }); r.rows = r.rows.filter(x => x[2][0] === 'C');
+check('thống kê: có cả các lần quản lý sửa, theo thứ tự Sheet nhận', r.rows.filter(x => x[6]).length === 6 && r.rows.filter(x => !x[6]).length === 4 && r.rows.every((x, i) => !i || x[10] > r.rows[i - 1][10] || x[0] > r.rows[i - 1][0]));
+
+const keepLast = log.getLastRow;
+log.getLastRow = () => { throw new Error('hỏng'); };
+r = edit({ type: 'bin', boxId: 'C2', expectBin: 'S15000011', bin: 'S15000012' });
+log.getLastRow = keepLast;
+check('ghi nhật ký lỗi: vẫn sửa được kệ và báo là chưa ghi nhật ký', r.success && r.logged === false && row('C2') === 'S15000012/SƠN');
+post({ action: 'import', pin: '1234', payload: { fileName: 'Đợt 2.xlsx', values: [['IN9', 'B1', 'S1', 1, '']] } });
 
 // Nhật ký dài: đọc theo khúc từ dưới lên, dừng sớm
 const base = Date.now() - 100 * 24 * 60 * MIN;

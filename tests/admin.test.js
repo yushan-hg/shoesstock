@@ -8,7 +8,7 @@ const open = (opt) => makeDom({ page: 'admin/index.html', seed: false, ...opt })
 const submitPin = (h, v) => { h.$('pinInput').value = v; h.$('loginForm').dispatchEvent(new h.w.Event('submit', { bubbles: true, cancelable: true })); };
 const go = async (h, hash) => { h.w.location.hash = hash; await tick(60); };
 const navItem = (h, id) => h.$('nav').querySelector(`[data-id="${id}"]`);
-const visible = (h) => ['pgProgress', 'viewStaff', 'viewEmp', 'pgFile'].filter(v => !h.$(v).hidden).join();
+const visible = (h) => ['pgProgress', 'pgBox', 'viewStaff', 'viewEmp', 'pgFile'].filter(v => !h.$(v).hidden).join();
 
 (async () => {
   check('app.css, common.js: số phiên bản trong 2 trang là mới nhất (nếu sai: node tests/stamp.js)', stale().length === 0, stale().join(','));
@@ -33,7 +33,7 @@ const visible = (h) => ['pgProgress', 'viewStaff', 'viewEmp', 'pgFile'].filter(v
     // ---- Tiến độ ----
     check('tiến độ: 1 / 4 đã lên kệ, còn 3', /1 \/ 4/.test(h.$('tiles').textContent) && h.$('tiles').querySelectorAll('b')[1].textContent === '3', h.$('tiles').textContent.replace(/\s+/g, ' '));
     const rows = [...h.$('missList').querySelectorAll('.row')];
-    check('tiến độ: liệt kê thùng chưa lên kệ, chỉ để xem', rows.length === 3 && rows.every(r => r.tagName === 'DIV'));
+    check('tiến độ: liệt kê thùng chưa lên kệ, chạm vào là mở thùng', rows.length === 3 && rows.every(r => r.tagName === 'BUTTON'));
     let shared = null;
     Object.defineProperty(h.w.navigator, 'share', { configurable: true, value: async (x) => { shared = x.text; } });
     h.$('btnShare').click(); await tick(20);
@@ -82,7 +82,7 @@ const visible = (h) => ['pgProgress', 'viewStaff', 'viewEmp', 'pgFile'].filter(v
     s.log.push([at(10, 20), 'HUY', 'H5', 10, '', 'S10000005'], [at(10, 25), 'HUY', 'X1', 40, 'S10000099', 'S10000098']);
     // SƠN: 2 thùng nhiều hộp, và chuyển kệ một thùng của HUY
     s.log.push([at(9, 0), 'SƠN', 'S0', 100, '', 'S15000000'], [at(9, 4), 'SƠN', 'S1', 120, '', 'S15000001'], [at(9, 6), 'SƠN', 'H1', 10, 'S10000001', 'S15000002']);
-    s.laterMoves = { S0: [day0 + 1000, 'HUY', 'S10000777'] };
+    s.later = [[day0 + 1000, 'HUY', 'S0', 100, 'S15000000', 'S10000777']];
     s.logStart = at(8, 0);
 
     const lastStats = () => s.calls.filter(c => c.action === 'stats').pop();
@@ -98,8 +98,8 @@ const visible = (h) => ['pgProgress', 'viewStaff', 'viewEmp', 'pgFile'].filter(v
     check('chọn ngày: hỏi đúng 24 giờ của ngày đó', lastStats().from === day0 - 86400000 && lastStats().to === day0);
     check('chọn ngày: nút hiện ngày đang xem', h.$('tabDayBox').classList.contains('on') && /^Ngày \d+\/\d+$/.test(h.$('tabDayText').textContent));
     // HUY: 4 quãng 5 phút + 1 quãng 5 phút = 25 phút liên tục cho 5 lần -> 12/giờ
-    check('thống kê: thùng, hộp, tốc độ bỏ quãng ngưng, chuyển kệ', cards()[0] === 'HUY|6|60|12|1', cards().join('  '));
-    check('thống kê: làm dưới 10 phút thì chưa tính tốc độ', cards()[1] === 'SƠN|2|220|—|1', cards()[1]);
+    check('thống kê: thùng, hộp, tốc độ bỏ quãng ngưng, chuyển kệ', cards()[0] === 'HUY|6|60|12|1|0', cards().join('  '));
+    check('thống kê: làm dưới 10 phút thì chưa tính tốc độ', cards()[1] === 'SƠN|2|220|—|1|0', cards()[1]);
     check('thống kê: tổng không đếm thùng chuyển kệ', h.$('staffSub').textContent.includes('8 thùng · 280 hộp'), h.$('staffSub').textContent);
     check('ngày cũ: hiện giờ bắt đầu – kết thúc', h.$('staffList').textContent.includes('08:00 – 10:25'));
 
@@ -159,6 +159,154 @@ const visible = (h) => ['pgProgress', 'viewStaff', 'viewEmp', 'pgFile'].filter(v
     await tick(80);
     check('Apps Script bản cũ: nhắc deploy lại', h4.$('staffNote').textContent.includes('Dán lại Code.gs'));
     d4.window.close();
+  }
+
+  // ================= Thống kê sau khi quản lý sửa =================
+  {
+    const s = makeServer();
+    const dm = open({ server: s, pin: '9999' }); const h = helpers(dm);
+    await tick(80);
+    const t0 = Date.now() - 3600000;
+    const N = (i, who, box, oldBin, bin, ...rest) => [t0 + i * 1000, who, box, 10, oldBin, bin, ...(rest.length ? rest : ['', '', '', '']), i + 2];
+    const sum = (rows, later) => { h.w.__d = { rows, later: later || [] }; return JSON.parse(h.w.eval('JSON.stringify(staffSummary(window.__d))')); };
+    const line = (r) => r.list.map(p => `${p.name}:${p.boxes}/${p.moves}/${p.errors}`).join(' ') + ' =' + r.boxes;
+    let r = sum([N(0, 'HUY', 'A', '', 'S1'), N(1, 'QUẢN LÝ', 'A', 'S1', 'S2', 'Sửa kệ', 'HUY', '', 'x')]);
+    check('sửa kệ: vẫn tính công, thêm 1 lần sai; quản lý không thành nhân viên', line(r) === 'HUY:1/0/1 =1', line(r));
+    r = sum([N(0, 'HUY', 'A', '', 'S1'), N(1, 'QUẢN LÝ', 'A', 'S1', 'S2', 'Sửa kệ', '', '', 'Dồn kệ')]);
+    check('sửa kệ không tính lỗi: số lần sai không tăng', line(r) === 'HUY:1/0/0 =1', line(r));
+    r = sum([N(0, 'HUY', 'A', '', 'S1'), N(1, 'QUẢN LÝ', 'A', 'S1', '', 'Bỏ lên kệ', 'HUY', '', 'x')]);
+    check('bỏ lên kệ: mất công thùng đó', line(r) === 'HUY:0/0/1 =0', line(r));
+    r = sum([N(0, 'HUY', 'A', '', 'S1'), N(1, 'QUẢN LÝ', 'A', 'S1', '', 'Bỏ lên kệ', 'HUY', '', 'x'), N(2, 'SƠN', 'A', '', 'S3')]);
+    check('bỏ lên kệ rồi người khác lên lại: công tính cho người sau', line(r) === 'SƠN:1/0/0 HUY:0/0/1 =1', line(r));
+    r = sum([N(0, 'HUY', 'A', '', 'S1'), N(1, 'QUẢN LÝ', 'A', 'S1', 'S1', 'Đổi người', '', 'SƠN', 'x')]);
+    check('đổi người: công chuyển hẳn sang người đúng', line(r) === 'SƠN:1/0/0 =1', line(r));
+    r = sum([N(0, 'HUY', 'A', '', 'S1'), N(1, 'SƠN', 'A', 'S1', 'S2'), N(2, 'QUẢN LÝ', 'A', 'S2', 'S2', 'Đổi người', '', 'AN', 'x')]);
+    check('đổi người sau khi đã chuyển kệ: chỉ đổi lần chuyển kệ, công lên kệ giữ nguyên', line(r) === 'HUY:1/0/0 AN:0/1/0 =1', line(r));
+    r = sum([N(0, 'HUY', 'A', '', 'S1')], [N(9, 'QUẢN LÝ', 'A', 'S1', 'S2', 'Sửa kệ', 'HUY', '', 'x')]);
+    check('hôm sau mới sửa: lỗi vẫn tính vào ngày làm', line(r) === 'HUY:1/0/1 =1', line(r));
+    r = sum([N(5, 'QUẢN LÝ', 'A', 'S1', 'S2', 'Sửa kệ', 'HUY', '', 'x')]);
+    check('hôm nay chỉ có quản lý sửa thùng hôm trước: hôm nay không ai bị tính lỗi', line(r) === ' =0', line(r));
+    // Mất mạng: lần lên kệ bấm trước nhưng gửi lên sau lần sửa -> theo thứ tự Sheet nhận, không theo giờ bấm
+    r = sum([N(0, 'HUY', 'A', '', 'S1'), [t0 - 5000, 'SƠN', 'A', 10, '', 'S3', '', '', '', '', 9], N(1, 'QUẢN LÝ', 'A', 'S1', '', 'Bỏ lên kệ', 'HUY', '', 'x')]);
+    check('gửi bù sau khi mất mạng: xếp theo thứ tự Sheet nhận', line(r) === 'SƠN:1/0/0 HUY:0/0/1 =1', line(r));
+    dm.window.close();
+  }
+
+  // ================= Tìm & sửa thùng =================
+  {
+    const A4 = 'IDAF261015A4', A40 = 'IDAF261015A40', B7 = 'IDAF261015B7';
+    const s = makeServer(); s.employees = ['AN', 'HUY', 'SƠN'];
+    s.set(B7, 'S15000007', 'SƠN');
+    s.log.push([Date.now() - 900000, 'OLD', A4, 7, '', 'S10111111', '', '', '', '', 2]);
+    const dm = open({ server: s, pin: '9999', hash: '#thung' }); const h = helpers(dm);
+    await tick(80);
+    const set = (id, v) => { h.$(id).value = v; h.$(id).dispatchEvent(new h.w.Event('input')); };
+    const found = () => [...h.$('findList').querySelectorAll('.row')].map(x => x.dataset.id).join();
+    const act = (t) => h.$('boxActs').querySelector(`[data-t="${t}"]`).click();
+    const chip = (box, v) => h.$(box).querySelector(`[data-v="${v}"]`).click();
+    const on = (box) => [...h.$(box).querySelectorAll('.on')].map(x => x.dataset.v).join();
+    const save = async () => { h.$('editForm').dispatchEvent(new h.w.Event('submit', { bubbles: true, cancelable: true })); await tick(60); };
+    const edits = () => s.calls.filter(c => c.action === 'adminEdit');
+    const openIt = async (id) => { await go(h, 'thung'); await go(h, 'thung/' + id); };
+
+    set('findInput', 'a4');
+    check('tìm: theo mã thùng, thùng khớp đuôi đứng đầu', found() === `${A4},${A40}`, found());
+    set('findInput', 's1500');
+    check('tìm: theo vị trí kệ', found() === B7, found());
+    set('findInput', '<b>');
+    check('tìm: không thấy thì báo, chữ gõ vào hiện dạng chữ', h.$('findList').textContent.includes('<B>') && !h.$('findList').querySelector('b'));
+    set('findInput', 'a4'); h.$('findList').querySelector('.row').click(); await tick(60);
+    check('mở thùng: có địa chỉ riêng, hiện kệ, mã hàng, lịch sử', h.w.location.hash === '#thung/' + A4 && !h.$('boxDetail').hidden && h.$('bxState').textContent.includes('S10111111')
+      && h.$('bxSkus').children.length === 2 && h.$('bxLog').querySelectorAll('.log-row').length === 1 && h.$('bxLog').textContent.includes('OLD'));
+
+    // ---- Sửa kệ ----
+    act('bin');
+    check('phiếu sửa kệ: chọn sẵn khu đang ở, tính lỗi cho người lên kệ', !h.$('editForm').hidden && h.$('boxActs').hidden && on('efAreas') === 'S10' && on('efBlame') === 'OLD');
+    set('efDigits', '1234'); chip('efReasons', 'Gõ nhầm số kệ');
+    check('phiếu sửa kệ: thiếu số thì chưa cho lưu', h.$('efSave').disabled && h.$('efPreview').textContent.includes('4/6'));
+    set('efDigits', '111111');
+    check('phiếu sửa kệ: trùng kệ đang ở thì không cho lưu', h.$('efSave').disabled && h.$('efPreview').textContent.includes('kệ khác'));
+    set('efDigits', 's15222333');
+    check('quét cả mã kệ: tự chọn khu, giữ 6 số', on('efAreas') === 'S15' && h.$('efDigits').value === '222333' && !h.$('efSave').disabled && h.$('efPreview').textContent.includes('S10111111 → S15222333'));
+    set('efReason', 'lý do riêng');
+    check('ghi lý do khác: bỏ chọn lý do có sẵn', on('efReasons') === '');
+    set('efReason', '');
+    await save();
+    const sent = edits()[0];
+    check('lưu: gửi kèm kệ đang thấy, lý do, người tính lỗi, PIN', sent && sent.expectBin === 'S10111111' && sent.bin === 'S15222333' && sent.reason === 'Gõ nhầm số kệ' && sent.blame === 'OLD' && sent.pin === '9999');
+    check('lưu xong: hiện kệ mới, lịch sử có dòng quản lý sửa kèm lý do', h.$('editForm').hidden && h.$('bxState').textContent.includes('S15222333') && h.$('bxLog').querySelectorAll('.log-row').length === 2
+      && h.$('bxLog').querySelector('.log-edit').textContent.includes('Gõ nhầm số kệ') && h.$('boxNote').textContent.includes('Đã sửa'));
+    act('bin');
+    check('sửa lại lần nữa: mặc định không tính lỗi cho nhân viên', on('efBlame') === '');
+    chip('efBlame', 'OLD'); chip('efReasons', 'Dồn kệ');
+    check('lý do dồn kệ: tự bỏ tính lỗi', on('efBlame') === '');
+    h.key('Escape'); await tick(40);
+    check('Esc: đóng phiếu sửa trước, vẫn ở thùng đó', h.$('editForm').hidden && !h.$('boxDetail').hidden);
+    h.key('Escape'); await tick(40);
+    check('Esc lần nữa: về danh sách tìm', h.w.location.hash === '#thung' && !h.$('boxFind').hidden);
+
+    // ---- Đổi người, đổi chỗ, bỏ lên kệ ----
+    await openIt(A4); act('operator');
+    check('đổi người: chọn trong danh sách nhân viên, có sẵn lý do', [...h.$('efNames').children].map(x => x.dataset.v).join() === 'AN,HUY,SƠN' && h.$('efName').hidden && on('efReasons') === 'Chọn nhầm tên' && h.$('efSave').disabled);
+    chip('efNames', 'HUY'); await save();
+    check('đổi người: lưu đúng', s.current(A4).operator === 'HUY' && s.current(A4).bin === 'S15222333' && edits().pop().blame === '');
+
+    s.log = s.log.filter(r => r[6] !== 'Sửa kệ'); await openIt(A4); act('bin');
+    check('lần trước chỉ đổi người: kệ vẫn do nhân viên đặt, mặc định tính lỗi cho người đó', on('efBlame') === 'HUY');
+    h.g('closeEdit()');
+
+    act('swap'); set('efOther', 'a40');
+    check('đổi chỗ: không cho chọn thùng chưa lên kệ', h.$('efOthers').querySelectorAll('.emp-btn').length === 0);
+    set('efOther', 'b7'); chip('efOthers', B7); chip('efReasons', 'Lẫn 2 thùng'); chip('efBlame', 'SƠN');
+    check('đổi chỗ: xem trước cả 2 thùng', h.$('efPreview').textContent.includes('S15222333 → S15000007') && h.$('efPreview').textContent.includes('S15000007 → S15222333'));
+    await save();
+    check('đổi chỗ: 2 thùng đổi kệ, máy cập nhật cả hai', s.current(A4).bin === 'S15000007' && s.current(B7).bin === 'S15222333' && h.g(`BOX_MAP['${B7}'].bin`) === 'S15222333' && edits().pop().blame === 'SƠN');
+
+    act('clear'); chip('efReasons', 'Chưa để lên kệ'); await save();
+    check('bỏ lên kệ: thành chưa lên kệ, hết nút sửa, tiến độ cập nhật', s.current(A4).bin === '' && h.$('bxState').textContent.includes('Chưa lên kệ') && h.$('boxActs').hidden);
+
+    // ---- Chạy đua với nhân viên ----
+    await openIt(B7); act('bin'); set('efDigits', '555555'); chip('efReasons', 'Gõ nhầm số kệ');
+    s.set(B7, 'S15888888', 'AN');
+    let n = edits().length; await save();
+    check('nhân viên vừa chuyển kệ: không đè lên, báo và hiện kệ mới nhất', s.current(B7).bin === 'S15888888' && edits().length === n + 1 && h.$('boxNote').textContent.includes('vừa có thay đổi') && h.$('bxState').textContent.includes('S15888888'));
+    act('bin'); set('efDigits', '555555'); chip('efReasons', 'Gõ nhầm số kệ');
+    s.set(B7, 'S15999999', 'AN'); h.g('refreshAll()'); await tick(80);
+    check('đang mở phiếu mà dữ liệu tự tải lại thấy đổi: đóng phiếu, báo', h.$('editForm').hidden && h.$('boxNote').textContent.includes('S15999999') && s.current(B7).bin === 'S15999999');
+    act('bin'); set('efDigits', '66'); h.g('refreshAll()'); await tick(80);
+    check('dữ liệu tự tải lại không đổi gì: giữ phiếu đang nhập dở', !h.$('editForm').hidden && h.$('efDigits').value === '66');
+
+    // ---- Bấm hai lần, mạng chậm, mất mạng ----
+    set('efDigits', '666666'); chip('efReasons', 'Gõ nhầm số kệ');
+    n = edits().length; s.hold('adminEdit'); await save(); await save();
+    check('bấm Lưu hai lần: chỉ gửi một', edits().length === n + 1 && h.$('efSave').textContent === 'Đang lưu…' && h.$('efSave').disabled);
+    s.set(A40, 'S10000040', 'HUY'); h.g('refreshAll()'); await go(h, 'thung/' + A40); act('bin');
+    s.release('adminEdit'); await tick(60);
+    check('mở thùng khác khi đang lưu: phiếu của thùng mới không bị đóng, nút không kẹt', !h.$('editForm').hidden && h.$('efSave').textContent === 'Lưu thay đổi' && h.$('bxId').textContent === A40);
+    set('efDigits', '777777'); chip('efReasons', 'Gõ nhầm số kệ');
+    s.down = true; await save();
+    check('mất mạng khi lưu: nói rõ là chưa biết đã sửa hay chưa', h.$('boxNote').textContent.includes('Mất kết nối') && h.$('boxActs').hidden && h.$('bxLog').textContent.includes('chưa tải được'));
+    s.down = false; s.logBroken = true;
+    await openIt(A40); act('bin'); set('efDigits', '777777'); chip('efReasons', 'Gõ nhầm số kệ'); await save();
+    check('sửa được nhưng chưa ghi nhật ký: cảnh báo', h.$('boxNote').textContent.includes('chưa ghi được nhật ký'));
+
+    await go(h, 'thung/KHONGCO');
+    check('địa chỉ thùng không có: báo rõ, không có nút sửa', h.$('bxMeta').textContent.includes('không có trong đợt hàng') && h.$('boxActs').hidden);
+    await go(h, 'theo-doi/HUY');
+    h.$('staffList').querySelectorAll('.log-row').length;
+    s.log.push([Date.now(), 'HUY', A40, 3, '', 'S10000040', '', '', '', '', 99]); h.g('loadStaff()'); await tick(60);
+    h.$('staffList').querySelector('.log-row').click(); await tick(60);
+    check('từ chi tiết nhân viên chạm vào thùng: mở ra sửa được', visible(h) === 'pgBox' && h.$('bxId').textContent === A40 && !h.$('boxActs').hidden);
+
+    s.pin = 'moi'; act('clear'); chip('efReasons', 'Chưa để lên kệ'); await save();
+    check('PIN bị đổi khi đang sửa: khoá lại, không ghi', !h.$('login').hidden && s.current(A40).bin !== '');
+    dm.window.close();
+
+    const s5 = makeServer(); s5.legacy = true;
+    const d5 = open({ server: s5, pin: '9999', hash: '#thung/' + A4 }); const h5 = helpers(d5);
+    await tick(80);
+    check('Apps Script bản cũ: nhắc deploy, không cho sửa', h5.$('bxLog').textContent.includes('Code.gs') && h5.$('boxActs').hidden);
+    d5.window.close();
   }
 
   // ================= Danh sách nhân viên =================

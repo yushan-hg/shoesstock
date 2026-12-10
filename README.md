@@ -71,6 +71,15 @@ Số liệu lấy từ sheet **Nhật ký**, Apps Script tự tạo ở lần l�
 - Không đổi thứ tự cột, không sắp xếp lại và không xoá dòng tiêu đề: thống kê đọc theo vị trí cột và từ dưới lên.
 - File xuất chỉ có sheet dữ liệu, không kèm Nhật ký.
 
+### Sửa khi nhân viên lên sai
+
+Trang quản trị → **Sửa thùng**: tìm theo mã thùng hoặc vị trí kệ, xem lịch sử, rồi sửa vị trí kệ, bỏ lên kệ, đổi chỗ 2 thùng hoặc đổi người lên kệ.
+
+- Dòng cũ trong Nhật ký không bị sửa hay xoá. Mỗi lần sửa thêm dòng mới tên **QUẢN LÝ**, kèm lý do và tính lỗi cho ai (4 cột cuối).
+- Thống kê tự tính lại: bỏ lên kệ thì người đó không được tính thùng ấy; đổi người thì công chuyển sang người đúng.
+- **Lần sai** tính vào ngày nhân viên làm, không phải ngày quản lý sửa.
+- Nếu nhân viên vừa đổi thùng đó thì lần sửa bị từ chối, không ghi đè.
+
 ## Chạy bài thử
 
 Không gọi Google thật: server dùng Sheet giả, giao diện chạy trong trình duyệt giả (jsdom).
