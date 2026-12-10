@@ -13,7 +13,7 @@ const formatDate = (d, tz, f) => {
 };
 
 function makeBackend(rows) {
-  const sheets = { '工作表1': makeSheet([]) };
+  const sheets = { '進貨': makeSheet([]) };
   const gas = makeGas(sheets, { formatDate });
   const b = { sheets, calls: [], down: false, gate: null, props: gas.props };
   b.post = (req) => JSON.parse(gas.ctx.doPost({ postData: { contents: JSON.stringify(req) } }).text);
@@ -27,10 +27,10 @@ function makeBackend(rows) {
     if (b.down === 'after') throw new Error('Failed to fetch');    // server đã làm nhưng phản hồi bị mất
     return { ok: true, status: 200, json: async () => body };
   };
-  b.post({ action: 'import', pin: '1234', payload: { fileName: 'Kho.xlsx', values: rows.map((r) => [r[0], r[1], r[2], r[3], '']) } });
+  b.post({ action: 'importSheet', kind: '進貨', pin: '1234', payload: { fileName: 'Kho.xlsx', values: rows.map((r) => [r[0], r[1], r[2], r[3], '']) } });
   b.lift = (boxId, bin, operator, expectBin = '') => b.post({ action: 'updateBatch', items: [{ boxId, bin, operator, expectBin }] }).results[0].success;
-  b.box = (id) => [...new Set(sheets['工作表1'].data.filter(r => r[1] === id).map(r => r.slice(4, 6).join('/')))].join(' ');
-  b.setTime = (id, t) => sheets['工作表1'].data.filter(r => r[1] === id).forEach(r => { r[6] = t; });
+  b.box = (id) => [...new Set(sheets['進貨'].data.filter(r => r[1] === id).map(r => r.slice(4, 6).join('/')))].join(' ');
+  b.setTime = (id, t) => sheets['進貨'].data.filter(r => r[1] === id).forEach(r => { r[6] = t; });
   return b;
 }
 

@@ -556,14 +556,17 @@ body[data-page="admin"] {
 .file-card h2 { margin: 0 0 6px; font-size: 18px; font-weight: 700; }
 .file-card p { margin: 0 0 4px; font-size: 14px; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
 .file-card p b { color: var(--text); }
+.file-card .foot-note { margin-top: 4px; }
+.file-card .cta-2 { background: var(--surface); border: 1.5px solid var(--accent); color: var(--accent-dark); }
+.file-card .cta-2:disabled { border-color: var(--line); color: var(--text-3); }
+.clear-kind { display: block; margin: 10px auto 0; padding: 10px 14px; border: none; background: none; font-size: 14px; font-weight: 600; color: var(--text-2); text-decoration: underline; }
+.clear-kind:disabled { color: var(--text-3); }
 @media (min-width: 700px) {
   .tiles { gap: 12px; }
   .tile { padding: 16px; }
   .tile b { font-size: 30px; }
   .file-cards { grid-template-columns: 1fr 1fr; align-items: stretch; }
   .file-card { display: flex; flex-direction: column; }
-  .file-card .cta { margin-top: auto; }
-  .file-card p:last-of-type { margin-bottom: 14px; }
   .file-card.wide { grid-column: 1 / -1; }
 }
 

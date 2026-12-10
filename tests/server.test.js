@@ -11,9 +11,10 @@ const sheet = makeSheet([header,
   ['IN1', 'BOX1', 'S5', 1, '', '', ''],   // BOX1 không liền nhau
   ['IN4', 'BOX4', 'S6', 1, 'S15000001', 'A', '2026-10-01 02:00:00'],
 ]);
-const sheets = { '工作表1': sheet };
+const sheets = { '進貨': sheet };
 let exportStatus = 200;
 const { ctx, props, fetches } = makeGas(sheets, { exportStatus: () => exportStatus });
+props.SHEETS_SPLIT = '1';
 
 let fails = 0;
 const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (x !== '' ? '  ' + x : '')); if (!ok) fails++; };
@@ -69,30 +70,25 @@ check('checkBox: thùng đã lên kệ', c.success && c.found && c.bin === 'S154
 c = ctx.checkBox('NOPE');
 check('checkBox: không có thùng', c.success && c.found === false);
 
-// ---- Tên file: chưa nạp lần nào thì xuất theo tên Google Sheet ----
-let ex = ctx.exportFile();
-check('xuất file: chưa nạp thì lấy tên Google Sheet', ex.success && ex.fileName === 'Kho Google Sheet.xlsx', JSON.stringify(ex));
-check('xuất file: tải bản xlsx của chính Sheet, kèm quyền', fetches[0].url.includes('/d/SHEETID/export?format=xlsx') && fetches[0].opt.headers.Authorization === 'Bearer TOKEN');
+// ---- Xuất, nạp từng sheet ----
+let ex = ctx.exportSheet('進貨');
+check('xuất file: chưa có tên file thì lấy tên loại hàng', ex.success && ex.fileName === '進貨.xlsx' && ex.sheetName === '進貨', JSON.stringify(ex));
+check('xuất file: tải đúng một sheet (gid), kèm quyền', fetches[0].url.endsWith('/d/SHEETID/export?format=xlsx&gid=0') && fetches[0].opt.headers.Authorization === 'Bearer TOKEN', fetches[0].url);
 check('xuất file: trả nội dung file (base64)', ex.base64 === Buffer.from([80, 75, 3, 4]).toString('base64'));
+check('xuất file: sheet chưa có dữ liệu thì báo', !ctx.exportSheet('退貨').success && !ctx.exportSheet('khác').success);
 
-// ---- Nạp file: giữ tên ----
-r = ctx.importDataWithStyles({ values: [['IN9', 'BOXZ', 'S9', 3, '']], bgColors: [], fontColors: [], fileName: ' Lên kệ 02-12.xls ' });
+r = ctx.importSheet('進貨', { values: [['IN9', 'BOXZ', 'S9', 3, '']], bgColors: [], fontColors: [], fileName: ' Lên kệ 02-12.xls ' });
 check('nạp file: thành công', r.success && r.count === 1);
-check('nạp file: lưu tên file', props.IMPORT_FILE_NAME === 'Lên kệ 02-12.xls');
 const loaded = ctx.loadAllWarehouseData();
 check('tải dữ liệu: trả tên file', loaded.fileName === 'Lên kệ 02-12.xls' && loaded.items.length === 1 && loaded.items[0].boxId === 'BOXZ');
 check('bins: trả tên file', ctx.getBinsSnapshot().fileName === 'Lên kệ 02-12.xls');
-ex = ctx.exportFile();
+ex = ctx.exportSheet('進貨');
 check('xuất file: đúng tên đã nạp, đuôi .xlsx', ex.fileName === 'Lên kệ 02-12.xlsx', ex.fileName);
-ctx.importDataWithStyles({ values: [['IN9', 'BOXZ', 'S9', 3, '']], fileName: 'Kho T12.xlsx' });
-check('xuất file: tên .xlsx giữ nguyên', ctx.exportFile().fileName === 'Kho T12.xlsx');
 
-// ---- Google chưa cho tải (chưa cấp quyền): vẫn trả link cũ ----
+// ---- Google chưa cho tải (chưa cấp quyền): vẫn trả link ----
 exportStatus = 401;
-ex = ctx.exportFile();
-check('xuất file lỗi quyền: trả link Google để vẫn tải được', ex.success && !ex.base64 && /export\?format=xlsx/.test(ex.url), JSON.stringify(ex));
-
-check('xuất file: chỉ lấy sheet dữ liệu (gid), không kèm Nhật ký', /&gid=0$/.test(ex.url), ex.url);
+ex = ctx.exportSheet('進貨');
+check('xuất file lỗi quyền: trả link Google để vẫn tải được', ex.success && !ex.base64 && /export\?format=xlsx&gid=0$/.test(ex.url), JSON.stringify(ex));
 
 // ================= Theo dõi nhân viên =================
 const post = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).text);
@@ -107,7 +103,7 @@ check('nhân viên: máy nhận danh sách khi tải dữ liệu', j(post({ acti
 
 // ---- Nhật ký ----
 delete sheets['Nhật ký'];
-r = post({ action: 'import', pin: '1234', payload: { fileName: 'Đợt 1.xlsx', values: [
+r = post({ action: 'importSheet', kind: '進貨', pin: '1234', payload: { fileName: 'Đợt 1.xlsx', values: [
   ['IN1', 'A1', 'S1', 5, ''], ['IN1', 'A1', 'S2', 7, ''], ['IN1', 'A2', 'S3', 4, ''], ['IN2', 'A3', 'S4', 9, '']] } });
 const t0 = Date.now();
 r = post({ action: 'updateBatch', items: [
@@ -138,14 +134,14 @@ r = post({ action: 'stats', pin: '1234', from: t0 - 60 * MIN, to: t0 - 2 * MIN }
 check('thống kê ngày cũ: báo thùng bị chuyển kệ sau đó', r.rows.length === 2 && r.later.length === 1 && r.later[0][1] === 'SƠN' && r.later[0][2] === 'A1' && r.later[0][5] === 'S10000009', j(r.later));
 
 // Nạp đợt mới: nhật ký còn nguyên, thống kê đợt bắt đầu lại
-props.IMPORT_AT = String(Date.now() + 1);
+props.IMPORT_AT_1 = String(Date.now() + 1);
 check('đợt mới: thống kê đợt bắt đầu từ 0, nhật ký cũ còn nguyên', post({ action: 'stats', pin: '1234', range: 'batch' }).rows.length === 0 && log.data.length === 5);
-post({ action: 'import', pin: '1234', payload: { fileName: 'Đợt 2.xlsx', values: [['IN9', 'B1', 'S1', 1, '']] } });
-check('nạp file: không xoá nhật ký, ghi mốc đợt hàng', sheets['Nhật ký'].data.length === 5 && Math.abs(Number(props.IMPORT_AT) - Date.now()) < 2000);
+post({ action: 'importSheet', kind: '進貨', pin: '1234', payload: { fileName: 'Đợt 2.xlsx', values: [['IN9', 'B1', 'S1', 1, '']] } });
+check('nạp file: không xoá nhật ký, ghi mốc đợt hàng', sheets['Nhật ký'].data.length === 5 && Math.abs(Number(props.IMPORT_AT_1) - Date.now()) < 2000);
 
 // ================= Quản lý sửa =================
 post({ action: 'setEmployees', pin: '1234', names: ['HUY', 'SƠN', 'AN'] });
-post({ action: 'import', pin: '1234', payload: { fileName: 'Đợt 3.xlsx', values: [
+post({ action: 'importSheet', kind: '進貨', pin: '1234', payload: { fileName: 'Đợt 3.xlsx', values: [
   ['IN1', 'C1', 'S1', 5, ''], ['IN1', 'C2', 'S3', 4, ''], ['IN1', 'C1', 'S2', 7, ''], ['IN2', 'C3', 'S4', 9, ''], ['IN2', 'C4', 'S5', 1, '']] } });
 post({ action: 'updateBatch', items: [
   { boxId: 'C1', bin: 'S10000001', operator: 'HUY', expectBin: '' }, { boxId: 'C2', bin: 'S10000002', operator: 'SƠN', expectBin: '' }, { boxId: 'C3', bin: 'S10000003', operator: 'HUY', expectBin: '' }] });
@@ -208,7 +204,7 @@ log.getLastRow = keepLast;
 check('ghi nhật ký lỗi: vẫn sửa được kệ và báo là chưa ghi nhật ký', r.success && r.logged === false && row('C2') === 'S15000012/SƠN');
 
 // ================= Sửa hàng loạt, hoàn tác =================
-post({ action: 'import', pin: '1234', payload: { fileName: 'Đợt 4.xlsx', values: [
+post({ action: 'importSheet', kind: '進貨', pin: '1234', payload: { fileName: 'Đợt 4.xlsx', values: [
   ['IN1', 'D1', 'S1', 5, ''], ['IN1', 'D1', 'S2', 1, ''], ['IN1', 'D2', 'S1', 2, ''], ['IN1', 'D3', 'S1', 3, ''], ['IN1', 'D4', 'S1', 4, ''], ['IN1', 'D1', 'S3', 1, ''], ['IN1', 'D5', 'S1', 4, '']] } });
 const lift = (boxId, bin, operator, expectBin = '') => post({ action: 'updateBatch', items: [{ boxId, bin, operator, expectBin }] }).results[0].success;
 lift('D1', 'S10000001', 'HUY'); lift('D2', 'S10000002', 'SƠN'); lift('D3', 'S10000003', 'HUY'); lift('D4', 'S15000004', 'HUY');
@@ -268,10 +264,10 @@ check('sửa tay trên Sheet sau đó: không hoàn tác đè lên', !undo(r.id)
 
 // Nạp file mới có cùng mã thùng
 r = edit({ type: 'clear', boxId: 'D4', expectBin: 'S15000045', reason: 'x' });
-const old = r.id; props.IMPORT_AT = String(Date.now() + 5);
+const old = r.id; props.IMPORT_AT_1 = String(Date.now() + 5);
 check('đã nạp file mới: không hoàn tác sang đợt cũ, danh sách trống', !undo(old).success && row('D4') === '/' && recentE().length === 0);
 check('hoàn tác: mã lạ bị từ chối', !undo('khong-co').success && !undo('').success);
-post({ action: 'import', pin: '1234', payload: { fileName: 'Đợt 2.xlsx', values: [['IN9', 'B1', 'S1', 1, '']] } });
+post({ action: 'importSheet', kind: '進貨', pin: '1234', payload: { fileName: 'Đợt 2.xlsx', values: [['IN9', 'B1', 'S1', 1, '']] } });
 
 // Nhật ký dài: đọc theo khúc từ dưới lên, dừng sớm
 const base = Date.now() - 100 * 24 * 60 * MIN;

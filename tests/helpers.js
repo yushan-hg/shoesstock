@@ -45,13 +45,15 @@ function makeServer() {
   st.answer = (req) => {
     const nope = { success: false, message: 'Action không hợp lệ: ' + req.action };
     switch (req.action) {
-      case 'load': return st.legacy ? { success: true, items: st.items.map(x => ({ ...x })) } : { success: true, items: st.items.map(x => ({ ...x })), fileName: st.fileName, employees: st.employees };
-      case 'import':
-        st.fileName = req.payload.fileName || '';
+      case 'load': return st.legacy ? { success: true, items: st.items.map(x => ({ ...x })) } : { success: true, items: st.items.map(x => ({ k: 0, ...x })), fileName: st.fileName, employees: st.employees, kinds: [{ name: '進貨', fileName: st.fileName, importAt: st.importAt }, { name: '退貨', fileName: '', importAt: 0 }] };
+      case 'importSheet': {
+        if (st.legacy) return nope;
+        st.fileName = req.payload.fileName;
         st.items = req.payload.values.map(v => ({ inboundNo: v[0], boxId: v[1], sku: v[2], qty: v[3], bin: v[4], operator: '', updatedTime: '' }));
-        return { success: true, count: req.payload.values.length };
-      case 'exportFile':
-        return st.legacy ? nope : { success: true, fileName: st.fileName.replace(/\.(xlsx|xls)$/i, '') + '.xlsx', base64: st.exportB64 || 'UEsDBA==' };
+        return { success: true, count: st.items.length };
+      }
+      case 'exportSheet':
+        return st.legacy ? nope : { sheetName: '工作表1', success: true, fileName: st.fileName.replace(/\.(xlsx|xls)$/i, '') + '.xlsx', base64: st.exportB64 || 'UEsDBA==' };
       case 'setEmployees':
         if (st.legacy) return nope;
         st.employees = req.names.slice().sort();
@@ -93,7 +95,6 @@ function makeServer() {
         }
         return { success: true, logged: !st.logBroken, box: state(req.boxId), other: req.otherId ? state(req.otherId) : null };
       }
-      case 'exportUrl': return { success: true, url: 'https://docs.google.com/spreadsheets/d/X/export?format=xlsx' };
       case 'verifyPin': return { success: req.pin === st.pin };
       case 'updateBatch': return st.legacy ? nope : { success: true, results: req.items.map(st.one) };
       case 'updateLocation': return st.one(req);

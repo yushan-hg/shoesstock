@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#334155">
   <meta name="robots" content="noindex, nofollow">
   <title>Quản Trị Kho</title>
-  <link rel="stylesheet" href="../app.css?v=da5bc81b">
+  <link rel="stylesheet" href="../app.css?v=7fd43e6c">
 </head>
 <body data-page="admin">
 
@@ -215,20 +215,12 @@
     <!-- FILE EXCEL -->
     <section id="pgFile" hidden>
       <div class="miss-title">File Excel</div>
+      <div class="hint warnbar" id="fileOld" hidden></div>
+      <input type="file" id="fileInput" accept=".xlsx, .xls" hidden onchange="handleExcelUpload(event)">
       <div class="file-cards">
-        <div class="file-card">
-          <h2>📥 Nạp file mới</h2>
-          <p id="fileNow"></p>
-          <p>Nạp file mới sẽ thay toàn bộ dữ liệu trên Sheet, kể cả vị trí kệ đã lưu. Nhật ký nhân viên vẫn giữ.</p>
-          <button class="cta" id="btnImport" onclick="$('fileInput').click()">Chọn file Excel</button>
-          <input type="file" id="fileInput" accept=".xlsx, .xls" hidden onchange="handleExcelUpload(event)">
-        </div>
-        <div class="file-card">
-          <h2>📤 Xuất file đã xong</h2>
-          <p id="exportInfo"></p>
-          <p>File xuất không có cột nhân viên và thời gian, đã kẻ viền, căn giữa, dòng cao 25.</p>
-          <button class="cta" id="btnExport" onclick="exportCompletedFile()">Tải file về máy</button>
-        </div>
+        <!-- Mỗi loại hàng một thẻ, vẽ trong renderFile -->
+        <div class="file-card" data-kind="進貨"></div>
+        <div class="file-card" data-kind="退貨"></div>
         <div class="file-card wide">
           <h2>🔐 Đổi PIN Admin</h2>
           <p>Mở Google Sheet → Tiện ích mở rộng → Apps Script → <b>⚙️ Project Settings</b> → <b>Script Properties</b> → thêm hoặc sửa dòng <b>ADMIN_PIN</b> rồi lưu. PIN mới có hiệu lực ngay, không cần deploy lại. Nên đặt từ 6 ký tự trở lên, có cả chữ và số.</p>
@@ -255,6 +247,7 @@
     let BOX_LIST = [];
     let employees = [];
     let importFileName = "";
+    let KINDS = {};            // 進貨, 退貨: { fileName, importAt, total, done }; Apps Script bản cũ thì trống
     let loading = false;
     let lastLoadAt = 0;
     let lastSyncText = "";
@@ -384,6 +377,11 @@
           BOX_LIST = Object.values(BOX_MAP);
           employees = Array.isArray(res.employees) ? res.employees : [];
           importFileName = res.fileName || "";
+          KINDS = {};
+          (res.kinds || []).forEach((k, i) => {
+            const boxes = BOX_LIST.filter((b) => b.items.some((it) => it.k === i));
+            KINDS[k.name] = { fileName: k.fileName, importAt: k.importAt, total: boxes.length, done: boxes.filter((b) => b.bin).length };
+          });
           lastLoadAt = Date.now();
           lastSyncText = `${res.items.length} dòng · cập nhật ${clock()}`;
           setSync("ok", lastSyncText);
@@ -418,12 +416,32 @@
       shareText(missingReport(missingSummary(BOX_LIST), BOX_LIST.length, importFileName), $("btnShare"), "📤 Gửi danh sách");
     }
 
+    const kindCards = () => [...$("pgFile").querySelectorAll("[data-kind]")];
+
     function renderFile() {
-      const done = BOX_LIST.filter((b) => b.bin).length;
-      $("fileNow").innerHTML = BOX_LIST.length
-        ? `Đang có: <b>${esc(importFileName || "file chưa có tên")}</b> · ${BOX_LIST.length} thùng, đã lên kệ ${done}`
-        : "Sheet chưa có dữ liệu.";
-      $("exportInfo").innerHTML = importFileName ? `Tên file tải về: <b>${esc(exportFileName())}</b>` : "File tải về mang tên của Google Sheet.";
+      const old = lastLoadAt && !KINDS["進貨"];
+      $("fileOld").hidden = !old;
+      $("fileOld").textContent = old ? `⚠️ ${OLD_SERVER_MSG} Xong thì tải lại trang này.` : "";
+      kindCards().forEach((card) => {
+        const kind = card.dataset.kind;
+        const k = KINDS[kind];
+        const full = k && k.total && k.done === k.total;
+        card.innerHTML = `
+          <h2>${kind}</h2>
+          ${!k ? `<p>Đang tải…</p>` : !k.total ? `<p>Chưa có dữ liệu.</p>` : `
+            <p><b>${esc(k.fileName || "File chưa có tên")}</b>${k.importAt ? ` · nạp ${new Date(k.importAt).getDate()}/${new Date(k.importAt).getMonth() + 1} lúc ${clock(k.importAt)}` : ""}</p>
+            <p>Đã lên kệ <b>${k.done} / ${k.total}</b> thùng${full ? " ✅" : ` · còn ${k.total - k.done}`}</p>`}
+          <button class="cta" data-act="import">📥 Nạp file ${kind}</button>
+          ${k && k.total ? `
+            <button class="cta cta-2" data-act="export">📤 Xuất file ${kind}</button>
+            <button class="clear-kind" data-act="clear">Dọn trống ${kind}</button>
+            ${full ? `<div class="foot-note">Xuất xong mà đợt sau không có ${kind} thì dọn trống, để máy nhân viên không còn hiện thùng cũ.</div>` : ""}` : ""}`;
+        if (old) card.querySelector("p").remove();
+        card.querySelectorAll("[data-act]").forEach((el) => {
+          el.disabled = busy || !k;
+          el.onclick = () => ({ import: pickFile, export: exportKind, clear: askClear })[el.dataset.act](kind);
+        });
+      });
     }
 
     // ---------- THEO DÕI NHÂN VIÊN ----------
@@ -1342,7 +1360,7 @@
     let busy = false;
     function setBusy(text) {
       busy = !!text;
-      $("btnImport").disabled = $("btnExport").disabled = busy;
+      kindCards().forEach((card) => card.querySelectorAll("[data-act]").forEach((el) => { el.disabled = busy; }));
       if (text) setSync("loading", text);
     }
 
@@ -1359,139 +1377,151 @@
       });
     }
 
-    // Nạp file Excel lưu trọn vẹn màu sắc vào Sheet
+    const otherKind = (kind) => (kind === "進貨" ? "退貨" : "進貨");
+    let importKind = "";
+    function pickFile(kind) {
+      importKind = kind;
+      $("fileInput").click();
+    }
+
     function handleExcelUpload(event) {
       const file = event.target.files[0];
       event.target.value = "";
       if (!file) return;
-
-      const done = BOX_LIST.filter((b) => b.bin).length;
+      const kind = importKind;
+      const k = KINDS[kind];
+      const other = otherKind(kind);
+      const wrong = file.name.includes(other) && !file.name.includes(kind);
       confirmDlg(
-        "Nạp file mới?",
-        `"${file.name}"\nToàn bộ dữ liệu và màu sắc cũ trên Sheet sẽ bị thay thế.` +
-          (done ? `\n\n⚠️ Đợt hiện tại đã lên kệ ${done}/${BOX_LIST.length} thùng. Nạp file mới là mất các vị trí kệ này, hãy xuất file trước nếu còn cần.` : ""),
-        "📥", "Nạp file",
-        function() {
-          setBusy("Đang đọc file Excel…");
-          ensureExcelJS()
-            .then(() => file.arrayBuffer())
-            .then(async (buffer) => {
-              const workbook = new ExcelJS.Workbook();
-              await workbook.xlsx.load(buffer);
+        `Nạp file ${kind}?`,
+        `"${file.name}"` +
+          (wrong ? `\n\n⚠️ Tên file ghi ${other}, nhưng bạn đang nạp vào ${kind}.` : "") +
+          (k.total ? `\nDữ liệu ${kind} cũ sẽ bị thay thế. ${other} không bị đụng tới.` : "") +
+          (k.done ? `\n\n⚠️ ${kind} hiện tại đã lên kệ ${k.done}/${k.total} thùng. Nạp file mới là mất các vị trí kệ này, hãy xuất file trước nếu còn cần.` : ""),
+        "📥", "Nạp file", () => importExcel(kind, file)
+      );
+    }
 
-              const worksheet = workbook.worksheets[0];
-              const totalRows = worksheet.rowCount;
-              if (totalRows < 2) throw new Error("File Excel không có dữ liệu hàng!");
+    // Ghi lên Sheet: khoá nút, báo lỗi. Trả về false nếu không xong.
+    async function fileAction(title, run) {
+      try {
+        const res = await run();
+        setBusy("");
+        if (pinRejected(res)) return false;
+        if (!res.success) throw new Error(/Action không hợp lệ/.test(res.message || "") ? OLD_SERVER_MSG : res.message);
+        return res;
+      } catch (err) {
+        setBusy("");
+        setSync("err", title);
+        alertDlg(title, err.message, "❌");
+        return false;
+      }
+    }
 
-              const rows = [];
-              const bgColors = [];
-              const fontColors = [];
+    async function importExcel(kind, file) {
+      setBusy("Đang đọc file Excel…");
+      const res = await fileAction("Lỗi nạp file", async () => {
+        await ensureExcelJS();
+        const payload = await readExcel(file);
+        setBusy("Đang ghi lên Sheet…");
+        return callApi("importSheet", { pin: pin, kind: kind, payload: payload });
+      });
+      if (!res) return;
+      alertDlg("Đã nạp xong", `Đã nạp ${res.count} dòng vào sheet ${kind}, giữ nguyên định dạng và màu sắc.`, "🎉");
+      loadData();
+    }
 
-              for (let r = 2; r <= totalRows; r++) {
-                const row = worksheet.getRow(r);
-                const val1 = row.getCell(1).value !== null ? String(row.getCell(1).text || row.getCell(1).value).trim() : "";
-                const val2 = row.getCell(2).value !== null ? String(row.getCell(2).text || row.getCell(2).value).trim() : "";
-                const val3 = row.getCell(3).value !== null ? String(row.getCell(3).text || row.getCell(3).value).trim() : "";
-                const val4 = Number(cellText(row.getCell(4))) || 0;   // ô công thức thì lấy kết quả
-                const val5 = row.getCell(5).value !== null ? String(row.getCell(5).text || row.getCell(5).value).trim() : "";
-
-                if (!val1 && !val2 && !val3) continue;
-
-                rows.push([val1, val2, val3, val4, val5]);
-
-                const rowBgs = [];
-                const rowFonts = [];
-                for (let c = 1; c <= 5; c++) {
-                  const cell = row.getCell(c);
-
-                  let bg = "#ffffff";
-                  if (cell.fill) {
-                    if (cell.fill.fgColor && cell.fill.fgColor.argb) {
-                      const argb = String(cell.fill.fgColor.argb);
-                      bg = (argb.length === 8) ? ("#" + argb.substring(2)) : ("#" + argb);
-                    } else if (cell.fill.fgColor && cell.fill.fgColor.theme !== undefined) {
-                      const t = cell.fill.fgColor.theme;
-                      const tint = cell.fill.fgColor.tint || 0;
-                      if (t === 0 || tint < 0) {
-                        bg = "#000000";
-                      } else if (t === 1 && tint === 0) {
-                        bg = "#ffffff";
-                      } else {
-                        bg = "#333333";
-                      }
-                    }
-                  }
-                  rowBgs.push(bg);
-
-                  let fontColor = "#000000";
-                  if (cell.font && cell.font.color && cell.font.color.argb) {
-                    const argb = String(cell.font.color.argb);
-                    fontColor = (argb.length === 8) ? ("#" + argb.substring(2)) : ("#" + argb);
-                  }
-                  rowFonts.push(fontColor);
-                }
-                bgColors.push(rowBgs);
-                fontColors.push(rowFonts);
-              }
-
-              setBusy("Đang ghi lên Sheet…");
-              return callApi("import", { pin: pin, payload: { values: rows, bgColors: bgColors, fontColors: fontColors, fileName: file.name } });
-            })
-            .then((res) => {
-              setBusy("");
-              if (pinRejected(res)) return;
-              if (res.success) {
-                alertDlg("Đã nạp xong", `Đã nạp ${res.count} dòng dữ liệu, giữ nguyên định dạng và màu sắc.`, "🎉");
-                loadData();
-              } else {
-                setSync("err", "Nạp file thất bại");
-                alertDlg("Lỗi lưu dữ liệu", res.message, "❌");
-              }
-            })
-            .catch((err) => {
-              setBusy("");
-              setSync("err", "Nạp file thất bại");
-              alertDlg("Lỗi nạp file", err.message, "❌");
-            });
+    function askClear(kind) {
+      const k = KINDS[kind];
+      confirmDlg(
+        `Dọn trống ${kind}?`,
+        `Xoá ${k.total} thùng của "${k.fileName || kind}" khỏi Sheet và máy nhân viên. ${otherKind(kind)} và Nhật ký không bị đụng tới.` +
+          (k.done < k.total ? `\n\n⚠️ Còn ${k.total - k.done} thùng chưa lên kệ.` : "") + `\n\n⚠️ Vị trí kệ sẽ mất, hãy xuất file trước.`,
+        "🗑️", "Dọn trống",
+        async () => {
+          setBusy("Đang dọn…");
+          if (await fileAction("Không dọn được", () => callApi("clearSheet", { pin: pin, kind: kind }))) loadData();
         }
       );
     }
 
-    // Tên file xuất = đúng tên file đã nạp, đuôi .xlsx (server cũng đặt tên theo quy tắc này)
-    function exportFileName() {
-      return importFileName.replace(/\.(xlsx|xlsm|xls|csv)$/i, "") + ".xlsx";
+    // Đọc một file Excel, giữ màu nền và màu chữ của từng ô
+    async function readExcel(file) {
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(await file.arrayBuffer());
+
+      const worksheet = workbook.worksheets[0];
+      const totalRows = worksheet.rowCount;
+      const rows = [];
+      const bgColors = [];
+      const fontColors = [];
+
+      for (let r = 2; r <= totalRows; r++) {
+        const row = worksheet.getRow(r);
+        const val1 = row.getCell(1).value !== null ? String(row.getCell(1).text || row.getCell(1).value).trim() : "";
+        const val2 = row.getCell(2).value !== null ? String(row.getCell(2).text || row.getCell(2).value).trim() : "";
+        const val3 = row.getCell(3).value !== null ? String(row.getCell(3).text || row.getCell(3).value).trim() : "";
+        const val4 = Number(cellText(row.getCell(4))) || 0;   // ô công thức thì lấy kết quả
+        const val5 = row.getCell(5).value !== null ? String(row.getCell(5).text || row.getCell(5).value).trim() : "";
+
+        if (!val1 && !val2 && !val3) continue;
+
+        rows.push([val1, val2, val3, val4, val5]);
+
+        const rowBgs = [];
+        const rowFonts = [];
+        for (let c = 1; c <= 5; c++) {
+          const cell = row.getCell(c);
+
+          let bg = "#ffffff";
+          if (cell.fill) {
+            if (cell.fill.fgColor && cell.fill.fgColor.argb) {
+              const argb = String(cell.fill.fgColor.argb);
+              bg = (argb.length === 8) ? ("#" + argb.substring(2)) : ("#" + argb);
+            } else if (cell.fill.fgColor && cell.fill.fgColor.theme !== undefined) {
+              const t = cell.fill.fgColor.theme;
+              const tint = cell.fill.fgColor.tint || 0;
+              if (t === 0 || tint < 0) {
+                bg = "#000000";
+              } else if (t === 1 && tint === 0) {
+                bg = "#ffffff";
+              } else {
+                bg = "#333333";
+              }
+            }
+          }
+          rowBgs.push(bg);
+
+          let fontColor = "#000000";
+          if (cell.font && cell.font.color && cell.font.color.argb) {
+            const argb = String(cell.font.color.argb);
+            fontColor = (argb.length === 8) ? ("#" + argb.substring(2)) : ("#" + argb);
+          }
+          rowFonts.push(fontColor);
+        }
+        bgColors.push(rowBgs);
+        fontColors.push(rowFonts);
+      }
+
+      if (!rows.length) throw new Error("File không có dữ liệu hàng!");
+      return { fileName: file.name, values: rows, bgColors: bgColors, fontColors: fontColors };
     }
 
-    function exportCompletedFile() {
+    // Tên file tải về = đúng tên file đã nạp, đuôi .xlsx (server đặt)
+    async function exportKind(kind) {
       setBusy("Đang tạo file Excel…");
-      callApi("exportFile", { pin: pin })
-        .then((res) => {
-          // Apps Script bản cũ chưa có exportFile: dùng link tải của Google như trước
-          if (!res.success && /Action không hợp lệ/.test(res.message || "")) return callApi("exportUrl", { pin: pin });
-          return res;
-        })
-        .then((res) => {
-          if (pinRejected(res)) return;
-          if (!res.success) {
-            alertDlg("Lỗi", res.message || "Không thể tạo file!", "❌");
-            return;
-          }
-          if (res.base64) {
-            const name = res.fileName || exportFileName();
-            setBusy("Đang chỉnh dòng/cột…");
-            // Không chỉnh được (VD không tải được thư viện Excel) thì vẫn tải file gốc
-            return formatExport(res.base64)
-              .then((buf) => downloadBytes(buf, name), () => downloadBytes(base64ToBytes(res.base64), name));
-          }
-          if (res.url) window.location.href = res.url;
-          else alertDlg("Lỗi", "Không thể tạo file!", "❌");
-        })
-        .then(() => { setBusy(""); if (pin) setSync("ok", lastSyncText); })
-        .catch((err) => {
-          setBusy("");
-          setSync("err", "Xuất file thất bại");
-          alertDlg("Lỗi xuất file", err.message, "❌");
-        });
+      const res = await fileAction("Lỗi xuất file", () => callApi("exportSheet", { pin: pin, kind: kind }));
+      if (!res) return;
+      if (res.base64) {
+        setBusy("Đang chỉnh dòng/cột…");
+        let bytes;
+        // Không chỉnh được (VD không tải được thư viện Excel) thì vẫn tải file gốc
+        try { bytes = await formatExport(res.base64, res.sheetName); }
+        catch (err) { bytes = base64ToBytes(res.base64); }
+        downloadBytes(bytes, res.fileName);
+        setBusy("");
+      } else window.location.href = res.url;
+      setSync("ok", lastSyncText);
     }
 
     // File xuất: bỏ cột nhân viên/thời gian, kẻ viền, dòng cao 25, cột rộng vừa dữ liệu, chữ căn giữa;
@@ -1501,13 +1531,14 @@
     const EXPORT_DROP_COLUMNS = [6, 7];
     const THIN = { style: "thin", color: { argb: "FF000000" } };
 
-    async function formatExport(b64) {
+    async function formatExport(b64, sheetName) {
       await ensureExcelJS();
       const wb = new ExcelJS.Workbook();
       await wb.xlsx.load(base64ToBytes(b64).buffer);
-      const dataSheet = wb.getWorksheet("工作表1") || wb.worksheets[0];
-      // Sheet Nhật ký (tên, giờ làm của nhân viên) không được lọt vào file xuất
+      const dataSheet = wb.getWorksheet(sheetName) || wb.worksheets[0];
+      // Loại hàng kia và Nhật ký (tên, giờ làm của nhân viên) không được lọt vào file xuất
       wb.worksheets.filter((ws) => ws !== dataSheet).forEach((ws) => wb.removeWorksheet(ws.id));
+      dataSheet.name = "工作表1";   // tên sheet trong file gửi đối tác giữ như trước nay
       EXPORT_DROP_COLUMNS.slice().sort((a, b) => b - a).forEach((col) => dataSheet.spliceColumns(col, 1));
 
       wb.worksheets.forEach((ws) => {

@@ -333,6 +333,8 @@ const visible = (h) => ['pgProgress', 'pgBox', 'viewStaff', 'viewEmp', 'pgFile']
   }
 
   // ================= File Excel =================
+  const card = (h, kind) => h.$('pgFile').querySelector(`[data-kind="${kind}"]`);
+  const btn = (h, kind, act) => card(h, kind).querySelector(`[data-act="${act}"]`);
   {
     const s = makeServer(); s.fileName = 'Lên kệ 02-12.xlsx';
     const dm = open({ server: s, pin: '9999', hash: '#file' }); const h = helpers(dm);
@@ -342,12 +344,12 @@ const visible = (h) => ['pgProgress', 'pgBox', 'viewStaff', 'viewEmp', 'pgFile']
     h.w.HTMLAnchorElement.prototype.click = function() { downloaded = this.download; };
     h.w.ExcelJS = ExcelJS;   // trên web thật thì tải từ CDN
     await tick(80);
-    check('mục File: hiện file đang có và tên file sẽ tải', h.$('fileNow').textContent.includes('Lên kệ 02-12.xlsx') && h.$('exportInfo').textContent.includes('Lên kệ 02-12.xlsx'));
+    check('mục File: mỗi loại hàng một thẻ, hiện file đang có và tiến độ', card(h, '進貨').textContent.includes('Lên kệ 02-12.xlsx') && card(h, '進貨').textContent.includes('1 / 4') && card(h, '退貨').textContent.includes('Chưa có dữ liệu'));
 
-    s.hold('exportFile'); h.$('btnExport').click(); await tick(20);
-    check('đang xuất: khoá nút để không bấm hai lần', h.$('btnExport').disabled && h.$('btnImport').disabled);
-    s.release('exportFile'); await tick(150);
-    check('xuất file: file hỏng không chỉnh được thì vẫn tải file gốc, đúng tên', downloaded === 'Lên kệ 02-12.xlsx' && !h.$('btnExport').disabled, String(downloaded));
+    s.hold('exportSheet'); btn(h, '進貨', 'export').click(); await tick(20);
+    check('đang xuất: khoá nút để không bấm hai lần', btn(h, '進貨', 'export').disabled && btn(h, '進貨', 'import').disabled);
+    s.release('exportSheet'); await tick(150);
+    check('xuất file: file hỏng không chỉnh được thì vẫn tải file gốc, đúng tên', downloaded === 'Lên kệ 02-12.xlsx' && !btn(h, '進貨', 'export').disabled, String(downloaded));
 
     // File Excel thật: bỏ 2 cột, kẻ viền, dòng cao 25, cột vừa dữ liệu, giữ màu
     const src = new ExcelJS.Workbook();
@@ -361,7 +363,7 @@ const visible = (h) => ['pgProgress', 'pgBox', 'viewStaff', 'viewEmp', 'pgFile']
     src.addWorksheet('Nhật ký').addRow(['10:00', 'HUY', 'IDAF261123A22']);   // không được lọt vào file xuất
     s.exportB64 = Buffer.from(await src.xlsx.writeBuffer()).toString('base64');
     downloaded = null; blob = null;
-    h.$('btnExport').click();
+    btn(h, '進貨', 'export').click();
     for (let i = 0; i < 60 && !downloaded; i++) await tick(50);
     const out = new ExcelJS.Workbook();
     await out.xlsx.load(await new Promise((res, rej) => {
@@ -393,35 +395,34 @@ const visible = (h) => ['pgProgress', 'pgBox', 'viewStaff', 'viewEmp', 'pgFile']
       this.worksheets = [{ rowCount: 3, getRow: (r) => ({ getCell: (c) => { const v = (rows[r] || [])[c - 1]; return { value: v === undefined ? null : v, text: v === undefined ? '' : String(v) }; } }) }];
       this.xlsx = { load: async () => {} };
     } };
-    const upload = () => h.g('handleExcelUpload')({ target: { files: [{ name: 'Kho T12 - đợt 2.xlsx', arrayBuffer: async () => new ArrayBuffer(8) }], value: 'x' } });
+    const upload = () => h.g(`importKind = '進貨'`) && h.g('handleExcelUpload')({ target: { files: [{ name: 'Kho T12 - đợt 2.xlsx', arrayBuffer: async () => new ArrayBuffer(8) }], value: 'x' } });
     upload();
     check('nạp file: hỏi xác nhận kèm tên file', h.modalOpen() && h.$('dlgBody').textContent.includes('Kho T12 - đợt 2.xlsx'));
     check('nạp file: cảnh báo sẽ mất vị trí kệ đã lưu', h.$('dlgBody').textContent.includes('1/4 thùng') && h.$('dlgBody').textContent.includes('xuất file trước'));
     h.dlgBtn('Huỷ').click(); await tick(40);
-    check('nạp file: bấm Huỷ thì không gửi gì', !s.calls.some(c => c.action === 'import'));
+    check('nạp file: bấm Huỷ thì không gửi gì', !s.calls.some(c => c.action === 'importSheet'));
     upload();
-    s.hold('import'); h.dlgBtn('Nạp file').click(); await tick(40);
+    s.hold('importSheet'); h.dlgBtn('Nạp file').click(); await tick(40);
     const loads = () => s.calls.filter(c => c.action === 'load').length;
     const before = loads(); h.g('loadData()'); await tick(20);
-    check('đang nạp: không tải lại dữ liệu khi Sheet đang ghi dở, khoá nút', loads() === before && h.$('btnImport').disabled);
-    s.release('import'); await tick(100);
-    const imp = s.calls.find(c => c.action === 'import');
-    check('nạp file: gửi đúng tên file và PIN', imp && imp.payload.fileName === 'Kho T12 - đợt 2.xlsx' && imp.pin === '9999' && imp.payload.values.length === 2);
+    check('đang nạp: không tải lại dữ liệu khi Sheet đang ghi dở, khoá nút', loads() === before && btn(h, '進貨', 'import').disabled);
+    s.release('importSheet'); await tick(100);
+    const imp = s.calls.find(c => c.action === 'importSheet');
+    check('nạp file: gửi đúng tên file và PIN', imp && imp.payload.fileName === 'Kho T12 - đợt 2.xlsx' && imp.pin === '9999' && imp.kind === '進貨' && imp.payload.values.length === 2);
     check('nạp file: số lượng là công thức thì lấy kết quả', imp.payload.values[0][3] === 24, imp.payload.values[0][3]);
     h.dlgBtn('Đã hiểu').click();
-    check('nạp xong: hiện file mới + dữ liệu mới, mở lại nút', h.$('fileNow').textContent.includes('Kho T12 - đợt 2.xlsx') && !!h.g(`BOX_MAP['IDAF999A1']`) && !h.$('btnImport').disabled);
+    check('nạp xong: hiện file mới + dữ liệu mới, mở lại nút', card(h, '進貨').textContent.includes('Kho T12 - đợt 2.xlsx') && !!h.g(`BOX_MAP['IDAF999A1']`) && !btn(h, '進貨', 'import').disabled);
 
     // Nạp lỗi giữa chừng
     s.down = true; upload(); h.dlgBtn('Nạp file').click(); await tick(60);
-    check('nạp lỗi: báo lỗi, mở lại nút', h.$('dlgTitle').textContent === 'Lỗi nạp file' && !h.$('btnImport').disabled && h.$('sync').dataset.s === 'err');
+    check('nạp lỗi: báo lỗi, mở lại nút', h.$('dlgTitle').textContent === 'Lỗi nạp file' && !btn(h, '進貨', 'import').disabled && h.$('sync').dataset.s === 'err');
     h.dlgBtn('Đã hiểu').click(); s.down = false;
     dm.window.close();
 
     const s2 = makeServer(); s2.legacy = true;
     const d2 = open({ server: s2, pin: '9999', hash: '#file' }); const h2 = helpers(d2);
     await tick(60);
-    h2.$('btnExport').click(); await tick(60);
-    check('Apps Script bản cũ: xuất file chuyển sang link Google', s2.calls.some(c => c.action === 'exportUrl'));
+    check('Apps Script bản cũ: nhắc deploy, khoá các nút', !h2.$('fileOld').hidden && h2.$('fileOld').textContent.includes('Code.gs') && btn(h2, '進貨', 'import').disabled && !btn(h2, '進貨', 'export'));
     d2.window.close();
   }
 

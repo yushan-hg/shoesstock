@@ -7,11 +7,15 @@
 // Project Settings > Script Properties > thêm ADMIN_PIN
 // =====================================================================
 
-var SHEET_NAME = '工作表1';
+// Mỗi loại hàng một sheet, nạp và xuất riêng. Nhân viên lên kệ chung cả hai loại.
+var KINDS = ['進貨', '退貨'];
+var OLD_SHEET_NAME = '工作表1';    // trước đây cả hai loại nằm chung sheet này, xem splitOldSheet_
+var DATA_HEADERS = ['進倉單號', '貨主單號', '料號', '數量', '儲位', '人員', '時間'];
 var LOG_SHEET_NAME = 'Nhật ký';   // mỗi lần lên kệ / chuyển kệ là một dòng, nạp file mới không xoá
 
 // GET: trả về toàn bộ dữ liệu (dùng để test nhanh trên trình duyệt)
 function doGet(e) {
+  splitOldSheet_();
   return jsonOut(loadAllWarehouseData());
 }
 
@@ -23,6 +27,8 @@ function doPost(e) {
   } catch (err) {
     return jsonOut({ success: false, message: "Request không hợp lệ!" });
   }
+
+  splitOldSheet_();
 
   switch (req.action) {
     case 'load':
@@ -48,19 +54,28 @@ function doPost(e) {
     case 'verifyPin':
       return jsonOut({ success: isValidPin(req.pin) });
 
-    case 'import':
+    // kind: '進貨' hoặc '退貨'
+    case 'importSheet':
       if (!isValidPin(req.pin)) return jsonOut({ success: false, message: "Sai mã PIN Admin!" });
       return jsonOut(withLock(function() {
-        return importDataWithStyles(req.payload);
+        return importSheet(req.kind, req.payload);
       }));
 
-    case 'exportUrl':
+    case 'clearSheet':
       if (!isValidPin(req.pin)) return jsonOut({ success: false, message: "Sai mã PIN Admin!" });
-      return jsonOut({ success: true, url: getExportDownloadUrl() });
+      return jsonOut(withLock(function() {
+        return clearSheet(req.kind);
+      }));
 
-    case 'exportFile':
+    case 'exportSheet':
       if (!isValidPin(req.pin)) return jsonOut({ success: false, message: "Sai mã PIN Admin!" });
-      return jsonOut(exportFile());
+      return jsonOut(exportSheet(req.kind));
+
+    // Trang quản trị bản cũ còn đang mở: không biết có 2 sheet nên không cho nạp hay xuất
+    case 'import':
+    case 'exportFile':
+    case 'exportUrl':
+      return jsonOut({ success: false, message: "Trang quản trị đang mở là bản cũ. Tải lại trang (F5) rồi làm lại." });
 
     case 'setEmployees':
       if (!isValidPin(req.pin)) return jsonOut({ success: false, message: "Sai mã PIN Admin!" });
@@ -126,37 +141,151 @@ function withLock(fn) {
   }
 }
 
+// ---------- 2 SHEET DỮ LIỆU ----------
+// Các hàm bên dưới làm việc với cả hai sheet như một bảng. Số dòng dùng trong code
+// = thứ tự sheet * ROW_STEP + số dòng trên sheet đó, nên vẫn biết dòng nằm ở sheet nào.
+var ROW_STEP = 1000000;
+
+function openData_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var props = PropertiesService.getScriptProperties().getProperties();
+  var old = props.SHEETS_SPLIT ? null : ss.getSheetByName(OLD_SHEET_NAME);
+  var names = old ? [OLD_SHEET_NAME] : KINDS;
+  var sheets = old ? [old] : KINDS.map(function(kind) { return ss.getSheetByName(kind); });
+  var lastRows = sheets.map(function(sheet) { return sheet ? sheet.getLastRow() : 0; });
+  var db = {
+    // Mỗi sheet là một đợt nạp riêng: tên file, lúc nạp
+    batches: names.map(function(name, i) {
+      return old ? { kind: name, fileName: props.IMPORT_FILE_NAME || "", importAt: Number(props.IMPORT_AT) || 0, rows: lastRows[i] - 1 }
+                 : { kind: name, fileName: props['FILE_NAME_' + (i + 1)] || "", importAt: Number(props['IMPORT_AT_' + (i + 1)]) || 0, rows: lastRows[i] - 1 };
+    }),
+    // Mọi dòng dữ liệu của hai sheet, lấy width cột từ cột col: [{ row, v }]
+    read: function(col, width) {
+      var out = [];
+      sheets.forEach(function(sheet, i) {
+        if (lastRows[i] <= 1) return;
+        sheet.getRange(2, col, lastRows[i] - 1, width).getValues().forEach(function(v, k) {
+          out.push({ row: i * ROW_STEP + k + 2, v: v });
+        });
+      });
+      return out;
+    },
+    range: function(row, col, rows, cols) {
+      return sheets[kindIndex_(row)].getRange(row % ROW_STEP, col, rows, cols);
+    },
+    batchOf: function(row) { return db.batches[kindIndex_(row)]; }
+  };
+  db.empty = db.batches.every(function(b) { return b.rows <= 0; });
+  // Tên các file đang có trên Sheet, hiện trên máy nhân viên
+  db.fileName = db.batches.filter(function(b) { return b.rows > 0 && b.fileName; }).map(function(b) { return b.fileName; }).join(' + ');
+  return db;
+}
+
+function kindIndex_(row) {
+  return Math.floor(row / ROW_STEP);
+}
+
+// Mã thùng -> lúc nạp sheet đang chứa thùng đó
+function batchStarts_(db) {
+  var starts = {};
+  db.read(2, 1).forEach(function(r) {
+    var id = String(r.v[0] || "").trim().toUpperCase();
+    if (id && starts[id] === undefined) starts[id] = db.batchOf(r.row).importAt;
+  });
+  return starts;
+}
+
+// Chạy một lần: tách sheet gộp 工作表1 thành 進貨 và 退貨, giữ nguyên kệ, người, giờ, màu.
+// 退貨 có mã thùng bắt đầu bằng H và số (H26…), còn lại là 進貨.
+// Làm trên bản sao, xong hết mới đổi tên. Sheet gộp được giữ lại làm bản dự phòng.
+function splitOldSheet_() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('SHEETS_SPLIT')) return;
+  // Chưa tách được (hệ thống bận, lỗi tạm thời) thì vẫn dùng sheet gộp, lần gọi sau tách tiếp
+  withLock(function() {
+    try {
+      if (props.getProperty('SHEETS_SPLIT')) return;
+      var ss = SpreadsheetApp.getActiveSpreadsheet();
+      var old = ss.getSheetByName(OLD_SHEET_NAME);
+      if (!old) { props.setProperty('SHEETS_SPLIT', '1'); return; }
+
+      var counts = [];
+      var copies = KINDS.map(function(kind, i) {
+        var leftover = ss.getSheetByName(kind + ' (đang tạo)');
+        if (leftover) ss.deleteSheet(leftover);
+        var copy = old.copyTo(ss).setName(kind + ' (đang tạo)');
+        counts.push(keepKind_(copy, i === 1));
+        return copy;
+      });
+      SpreadsheetApp.flush();
+      copies.forEach(function(copy, i) {
+        var taken = ss.getSheetByName(KINDS[i]);
+        if (taken) taken.setName(freeName_(ss, KINDS[i] + ' (cũ)'));
+        copy.setName(KINDS[i]);
+      });
+
+      var name = props.getProperty('IMPORT_FILE_NAME') || "";
+      var at = props.getProperty('IMPORT_AT') || "0";
+      KINDS.forEach(function(kind, i) {
+        // Tên file của đợt gộp là tên một file: file kia lấy cùng tên, đổi chữ 進貨 / 退貨
+        props.setProperty('FILE_NAME_' + (i + 1), counts[i] ? name.replace(KINDS[1 - i], kind) : "");
+        props.setProperty('IMPORT_AT_' + (i + 1), at);
+      });
+      props.setProperty('SHEETS_SPLIT', '1');
+      old.setName(freeName_(ss, 'Bản gộp cũ'));
+      for (var i = KINDS.length - 1; i >= 0; i--) {
+        ss.setActiveSheet(copies[i]);
+        ss.moveActiveSheet(1);
+      }
+      SpreadsheetApp.flush();
+    } catch (err) {
+      console.error("Chưa tách được sheet: " + err);
+    }
+  });
+}
+
+// Xoá khỏi sheet các dòng không thuộc loại hàng cần giữ, trả về số dòng còn lại
+function keepKind_(sheet, keepReturns) {
+  var lastRow = sheet.getLastRow();
+  if (lastRow <= 1) return 0;
+  var drop = [];
+  sheet.getRange(2, 2, lastRow - 1, 1).getValues().forEach(function(v, i) {
+    if (/^H\d/i.test(String(v[0]).trim()) !== keepReturns) drop.push(i + 2);
+  });
+  sheet.insertRowsAfter(sheet.getMaxRows(), 1);   // Sheet không cho xoá hết mọi dòng dưới dòng tiêu đề
+  toRuns_(drop).reverse().forEach(function(run) { sheet.deleteRows(run[0], run[1]); });
+  return lastRow - 1 - drop.length;
+}
+
+function freeName_(ss, name) {
+  var free = name;
+  for (var n = 2; ss.getSheetByName(free); n++) free = name + ' ' + n;
+  return free;
+}
+
 // 1. Tải toàn bộ dữ liệu vào RAM máy khách (Mọi hàng đều cho phép lên kệ)
 function loadAllWarehouseData() {
   try {
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var sheet = ss.getSheetByName(SHEET_NAME);
-    if (!sheet) return { success: false, message: "Chưa có dữ liệu!" };
-
-    var lastRow = sheet.getLastRow();
-    if (lastRow <= 1) {
-      return { success: true, items: [], employees: getEmployees_() };
-    }
-
-    var data = sheet.getRange(1, 1, lastRow, 7).getValues();
-
+    var db = openData_();
     var items = [];
-    for (var i = 1; i < data.length; i++) {
-      if (!data[i] || !data[i][1]) continue;
-
+    db.read(1, 7).forEach(function(r) {
+      var d = r.v;
+      if (!d[1]) return;
       items.push({
-        inboundNo: String(data[i][0] || "").trim(),
-        boxId: String(data[i][1] || "").trim().toUpperCase(),
-        sku: String(data[i][2] || "").trim(),
-        qty: Number(data[i][3]) || 0,
-        bin: String(data[i][4] || "").trim(),
-        operator: String(data[i][5] || "").trim(),
-        updatedTime: formatShortTime_(data[i][6]),
+        k: kindIndex_(r.row),   // thuộc loại hàng nào trong kinds
+        inboundNo: String(d[0] || "").trim(),
+        boxId: String(d[1] || "").trim().toUpperCase(),
+        sku: String(d[2] || "").trim(),
+        qty: Number(d[3]) || 0,
+        bin: String(d[4] || "").trim(),
+        operator: String(d[5] || "").trim(),
+        updatedTime: formatShortTime_(d[6]),
         isError: false // Cho phép lên kệ bình thường
       });
-    }
+    });
 
-    return { success: true, items: items, fileName: getImportFileName_(), employees: getEmployees_() };
+    return { success: true, items: items, fileName: db.fileName, employees: getEmployees_(),
+             kinds: db.batches.map(function(b) { return { name: b.kind, fileName: b.fileName, importAt: b.importAt }; }) };
   } catch (err) {
     return { success: false, message: err.toString() };
   }
@@ -175,26 +304,23 @@ function formatShortTime_(value) {
 // Trả về [mã thùng, kệ, người, giờ] cho mỗi thùng
 function getBinsSnapshot() {
   try {
-    var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
-    if (!sheet) return { success: false, message: "Chưa có dữ liệu!" };
-    var lastRow = sheet.getLastRow();
-    if (lastRow <= 1) return { success: true, rows: 0, boxes: [] };
-
-    var data = sheet.getRange(2, 2, lastRow - 1, 6).getValues(); // cột B..G
+    var db = openData_();
+    var data = db.read(2, 6); // cột B..G
     var seen = {};
     var boxes = [];
-    for (var i = 0; i < data.length; i++) {
-      var id = String(data[i][0] || "").trim().toUpperCase();
-      if (!id) continue;
-      var bin = String(data[i][3] || "").trim();
+    data.forEach(function(r) {
+      var d = r.v;
+      var id = String(d[0] || "").trim().toUpperCase();
+      if (!id) return;
+      var bin = String(d[3] || "").trim();
       if (seen[id] === undefined) {
         seen[id] = boxes.length;
-        boxes.push([id, bin, String(data[i][4] || "").trim(), formatShortTime_(data[i][5])]);
+        boxes.push([id, bin, String(d[4] || "").trim(), formatShortTime_(d[5])]);
       } else if (!boxes[seen[id]][1] && bin) {
-        boxes[seen[id]] = [id, bin, String(data[i][4] || "").trim(), formatShortTime_(data[i][5])];
+        boxes[seen[id]] = [id, bin, String(d[4] || "").trim(), formatShortTime_(d[5])];
       }
-    }
-    return { success: true, rows: data.length, boxes: boxes, fileName: getImportFileName_(), employees: getEmployees_() };
+    });
+    return { success: true, rows: data.length, boxes: boxes, fileName: db.fileName, employees: getEmployees_() };
   } catch (err) {
     return { success: false, message: err.toString() };
   }
@@ -204,37 +330,24 @@ function getBinsSnapshot() {
 function checkBox(boxId) {
   try {
     var cleanBoxId = String(boxId || "").trim().toUpperCase();
-    var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
-    if (!sheet || !cleanBoxId) return { success: false, message: "Thiếu dữ liệu!" };
-    var lastRow = sheet.getLastRow();
-    if (lastRow <= 1) return { success: true, found: false };
-
-    var rows = indexBoxRows_(sheet, lastRow)[cleanBoxId];
-    if (!rows) return { success: true, found: false };
-    var cur = readCurrentBin_(sheet, toRuns_(rows), true);
+    if (!cleanBoxId) return { success: false, message: "Thiếu dữ liệu!" };
+    var db = openData_();
+    var rows = [];
+    db.read(2, 1).forEach(function(r) {
+      if (String(r.v[0]).trim().toUpperCase() === cleanBoxId) rows.push(r.row);
+    });
+    if (!rows.length) return { success: true, found: false };
+    var cur = readCurrentBin_(db, toRuns_(rows), true);
     return { success: true, found: true, bin: cur.bin, operator: cur.operator, updatedTime: cur.updatedTime };
   } catch (err) {
     return { success: false, message: err.toString() };
   }
 }
 
-// Mã thùng -> danh sách số dòng (đọc riêng cột B)
-function indexBoxRows_(sheet, lastRow) {
-  var ids = sheet.getRange(2, 2, lastRow - 1, 1).getValues();
-  var index = {};
-  for (var i = 0; i < ids.length; i++) {
-    var id = String(ids[i][0]).trim().toUpperCase();
-    if (!id) continue;
-    if (!index[id]) index[id] = [];
-    index[id].push(i + 2);
-  }
-  return index;
-}
-
 // Kệ / người / giờ hiện tại của một thùng: lấy dòng đầu tiên đã có kệ
-function readCurrentBin_(sheet, runs, withTime) {
+function readCurrentBin_(db, runs, withTime) {
   for (var r = 0; r < runs.length; r++) {
-    var cur = sheet.getRange(runs[r][0], 5, runs[r][1], withTime ? 3 : 2).getValues();
+    var cur = db.range(runs[r][0], 5, runs[r][1], withTime ? 3 : 2).getValues();
     for (var k = 0; k < cur.length; k++) {
       if (cur[k][0]) {
         return {
@@ -260,14 +373,11 @@ function updateLocations(list) {
     return list.map(function() { return { success: false, message: message }; });
   };
   try {
-    var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
-    if (!sheet) return failAll("Không tìm thấy sheet " + SHEET_NAME + "!");
-
-    var lastRow = sheet.getLastRow();
-    if (lastRow <= 1) return failAll("Bảng tính không có dữ liệu!");
+    var db = openData_();
+    if (db.empty) return failAll("Bảng tính không có dữ liệu!");
 
     // Đọc cột A..D (đơn nhập, mã thùng, mã hàng, số lượng) một lần cho cả lô
-    var index = indexBoxInfo_(sheet, lastRow);
+    var index = indexBoxInfo_(db);
     var logRows = [];
 
     var now = new Date();
@@ -275,7 +385,7 @@ function updateLocations(list) {
     var nowShort = Utilities.formatDate(now, "Asia/Taipei", "HH:mm dd/MM");
     var results = list.map(function(item) {
       try {
-        return applyLocation_(sheet, index, item || {}, now, nowStr, nowShort, logRows);
+        return applyLocation_(db, index, item || {}, now, nowStr, nowShort, logRows);
       } catch (err) {
         return { success: false, message: err.toString() };
       }
@@ -292,7 +402,7 @@ function updateLocations(list) {
   }
 }
 
-function applyLocation_(sheet, index, item, now, nowStr, nowShort, logRows) {
+function applyLocation_(db, index, item, now, nowStr, nowShort, logRows) {
   var cleanBoxId = String(item.boxId || "").trim().toUpperCase();
   var cleanBin = String(item.bin || "").trim().toUpperCase();
   var cleanOperator = cleanName_(item.operator);
@@ -307,7 +417,7 @@ function applyLocation_(sheet, index, item, now, nowStr, nowShort, logRows) {
   }
   var rows = info.rows;
   var runs = toRuns_(rows);
-  var cur = readCurrentBin_(sheet, runs, false);
+  var cur = readCurrentBin_(db, runs, false);
 
   // Chống ghi đè: máy gửi kèm expectBin = vị trí kệ nó đang thấy ("" = chưa lên kệ).
   // Chỉ ghi khi trong Sheet vẫn đúng vị trí đó; người khác đã đổi trước thì báo trùng.
@@ -330,29 +440,29 @@ function applyLocation_(sheet, index, item, now, nowStr, nowShort, logRows) {
   for (var w = 0; w < runs.length; w++) {
     var vals = [];
     for (var n = 0; n < runs[w][1]; n++) vals.push([cleanBin, cleanOperator, nowStr]);
-    sheet.getRange(runs[w][0], 5, runs[w][1], 3).setValues(vals);
+    db.range(runs[w][0], 5, runs[w][1], 3).setValues(vals);
   }
 
   // Lưu lại đúng kệ cũ thì không phải một lần lên kệ, không ghi nhật ký
   if (cur.bin.toUpperCase() !== cleanBin) {
     logRows.push([pressedAt_(now, item.ageMs), cleanOperator, cleanBoxId, info.inboundNo, info.qty,
-                  cur.bin, cleanBin, cleanBin.slice(0, 3), getImportFileName_(), now]);
+                  cur.bin, cleanBin, cleanBin.slice(0, 3), info.batch.fileName, now]);
   }
 
   return { success: true, count: rows.length, nowStr: nowShort };
 }
 
-// Mã thùng -> { rows, inboundNo, qty (tổng số hộp của thùng) }
-function indexBoxInfo_(sheet, lastRow) {
-  var data = sheet.getRange(2, 1, lastRow - 1, 4).getValues();
+// Mã thùng -> { rows, inboundNo, qty (tổng số hộp của thùng), batch (xem openData_) }
+function indexBoxInfo_(db) {
   var index = {};
-  for (var i = 0; i < data.length; i++) {
-    var id = String(data[i][1]).trim().toUpperCase();
-    if (!id) continue;
-    if (!index[id]) index[id] = { rows: [], inboundNo: String(data[i][0] || "").trim(), qty: 0 };
-    index[id].rows.push(i + 2);
-    index[id].qty += Number(data[i][3]) || 0;
-  }
+  db.read(1, 4).forEach(function(r) {
+    var d = r.v;
+    var id = String(d[1]).trim().toUpperCase();
+    if (!id) return;
+    if (!index[id]) index[id] = { rows: [], inboundNo: String(d[0] || "").trim(), qty: 0, batch: db.batchOf(r.row) };
+    index[id].rows.push(r.row);
+    index[id].qty += Number(d[3]) || 0;
+  });
   return index;
 }
 
@@ -367,74 +477,115 @@ function toRuns_(rows) {
   return runs;
 }
 
-// 3. Nạp dữ liệu Excel giữ nguyên định dạng và màu sắc
-function importDataWithStyles(payload) {
+// 3. Nạp file Excel vào sheet của loại hàng đó, giữ nguyên định dạng và màu sắc.
+// Sheet của loại hàng kia không bị đụng tới.
+function importSheet(kind, payload) {
   try {
     payload = payload || {};
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var sheet = ss.getSheetByName(SHEET_NAME);
-    if (!sheet) sheet = ss.insertSheet(SHEET_NAME);
-    sheet.clear();
-
+    var k = KINDS.indexOf(kind);
     var rows = payload.values || [];
-    var bgColors = payload.bgColors || [];
-    var fontColors = payload.fontColors || [];
+    if (k === -1) return { success: false, message: "Không rõ loại hàng!" };
+    if (!rows.length) return { success: false, message: "File không có dữ liệu hàng!" };
+    if (!isSplit_()) return { success: false, message: "Chưa tách được sheet " + OLD_SHEET_NAME + ", vui lòng thử lại!" };
 
-    sheet.appendRow(['進倉單號', '貨主單號', '料號', '數量', '儲位', '人員', '時間']);
-    sheet.getRange(1, 1, 1, 7).setFontWeight('bold');
-
-    if (rows.length > 0) {
-      var numRows = rows.length;
-      var range = sheet.getRange(2, 1, numRows, 5);
-      range.setValues(rows);
-
-      if (bgColors.length === numRows) range.setBackgrounds(bgColors);
-      if (fontColors.length === numRows) range.setFontColors(fontColors);
+    // Thùng đang nằm ở sheet kia: gần như chắc chắn là chọn nhầm file
+    var theirs = {}, dup = {};
+    openData_().read(2, 1).forEach(function(r) {
+      if (kindIndex_(r.row) !== k) theirs[String(r.v[0]).trim().toUpperCase()] = true;
+    });
+    rows.forEach(function(r) {
+      var id = String(r[1] || "").trim().toUpperCase();
+      if (id && theirs[id]) dup[id] = true;
+    });
+    var list = Object.keys(dup);
+    if (list.length) {
+      return { success: false, message: list.length + " thùng trong file này đang nằm ở sheet " + KINDS[1 - k] + " (" + list.slice(0, 3).join(", ") + (list.length > 3 ? "…" : "") +
+               "). Kiểm tra lại có chọn nhầm file không. Nếu sheet " + KINDS[1 - k] + " là đợt cũ thì dọn trống sheet đó trước." };
     }
+
+    var sheet = resetSheet_(k, rows.length);
+    var range = sheet.getRange(2, 1, rows.length, 5);
+    range.setValues(rows);
+    if ((payload.bgColors || []).length === rows.length) range.setBackgrounds(payload.bgColors);
+    if ((payload.fontColors || []).length === rows.length) range.setFontColors(payload.fontColors);
+
     // Giữ tên file đã nạp: app hiện tên này, và xuất file ra cũng mang tên này
-    PropertiesService.getScriptProperties().setProperty('IMPORT_FILE_NAME', String(payload.fileName || "").trim());
-    // Mốc bắt đầu đợt hàng, để thống kê nhân viên theo đợt
-    PropertiesService.getScriptProperties().setProperty('IMPORT_AT', String(new Date().getTime()));
+    markBatch_(k, String(payload.fileName || "").trim());
     return { success: true, count: rows.length };
   } catch (err) {
     return { success: false, message: err.toString() };
   }
 }
 
-function getImportFileName_() {
-  return PropertiesService.getScriptProperties().getProperty('IMPORT_FILE_NAME') || "";
+// Làm xong một loại hàng, đợt sau không có loại đó: xoá để máy nhân viên không còn hiện thùng cũ
+function clearSheet(kind) {
+  try {
+    var k = KINDS.indexOf(kind);
+    if (k === -1) return { success: false, message: "Không rõ loại hàng!" };
+    if (!isSplit_()) return { success: false, message: "Chưa tách được sheet " + OLD_SHEET_NAME + ", vui lòng thử lại!" };
+    resetSheet_(k, 0);
+    markBatch_(k, "");
+    return { success: true };
+  } catch (err) {
+    return { success: false, message: err.toString() };
+  }
 }
 
-// Tên file khi xuất: đúng tên file đã nạp (đuôi đổi thành .xlsx); chưa có thì lấy tên Google Sheet
-function exportFileName_() {
-  var name = getImportFileName_() || SpreadsheetApp.getActiveSpreadsheet().getName();
-  return name.replace(/\.(xlsx|xlsm|xls|csv)$/i, "") + ".xlsx";
+function isSplit_() {
+  return !!PropertiesService.getScriptProperties().getProperty('SHEETS_SPLIT');
 }
 
-// 4. Lấy link xuất file trực tiếp từ Google Sheets (gid: chỉ sheet dữ liệu, không kèm Nhật ký)
-function getExportDownloadUrl() {
+// Sheet của loại hàng thứ k, chỉ còn dòng tiêu đề và đủ chỗ cho số dòng sắp ghi
+function resetSheet_(k, rowCount) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ss.getSheetByName(SHEET_NAME);
-  return "https://docs.google.com/spreadsheets/d/" + ss.getId() + "/export?format=xlsx" + (sheet ? "&gid=" + sheet.getSheetId() : "");
+  var sheet = ss.getSheetByName(KINDS[k]) || ss.insertSheet(KINDS[k], Math.min(k, ss.getNumSheets()));
+  // Thêm dòng trước khi xoá: lỗi ở bước này thì dữ liệu cũ vẫn còn
+  var missing = rowCount + 1 - sheet.getMaxRows();
+  if (missing > 0) sheet.insertRowsAfter(sheet.getMaxRows(), missing);
+  sheet.clear();
+  sheet.getRange(1, 1, 1, DATA_HEADERS.length).setValues([DATA_HEADERS]);
+  sheet.getRange(1, 1, 1, DATA_HEADERS.length).setFontWeight('bold');
+  return sheet;
 }
 
-// 5. Tạo file .xlsx (giữ màu) ngay trên server để máy tải về đúng tên file đã nạp.
+// Tên file và mốc bắt đầu đợt hàng, để thống kê nhân viên theo đợt
+function markBatch_(k, fileName) {
+  var props = PropertiesService.getScriptProperties();
+  props.setProperty('FILE_NAME_' + (k + 1), fileName);
+  props.setProperty('IMPORT_AT_' + (k + 1), String(new Date().getTime()));
+}
+
+// 4. Xuất một sheet ra file .xlsx (giữ màu) để máy tải về đúng tên file đã nạp (đuôi đổi thành .xlsx).
 // Cần quyền đọc Drive để tải bản xuất của chính Sheet này:
 // DriveApp.getFiles() — dòng chú thích này để Apps Script xin quyền Drive khi deploy.
-function exportFile() {
+function exportSheet(kind) {
+  var out = { success: true };
   try {
+    var k = KINDS.indexOf(kind);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var resp = UrlFetchApp.fetch(getExportDownloadUrl(), {
-      headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
-      muteHttpExceptions: true
-    });
-    if (resp.getResponseCode() !== 200) {
-      // Chưa cấp quyền / lỗi tạm thời: trả link cũ để máy vẫn tải được (tên theo Google)
-      return { success: true, url: getExportDownloadUrl(), fileName: exportFileName_(), message: "HTTP " + resp.getResponseCode() };
+    var sheet = k === -1 ? null : ss.getSheetByName(kind);
+    if (!sheet || sheet.getLastRow() <= 1) return { success: false, message: "Sheet " + kind + " chưa có dữ liệu!" };
+    var name = PropertiesService.getScriptProperties().getProperty('FILE_NAME_' + (k + 1)) || kind;
+    out.fileName = name.replace(/\.(xlsx|xlsm|xls|csv)$/i, "") + ".xlsx";
+    out.sheetName = kind;
+    // gid: chỉ sheet này, không kèm loại hàng kia và Nhật ký
+    var url = "https://docs.google.com/spreadsheets/d/" + ss.getId() + "/export?format=xlsx&gid=" + sheet.getSheetId();
+    var resp = null;
+    try {
+      resp = UrlFetchApp.fetch(url, { headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+    } catch (err) {
+      out.message = err.toString();
     }
-    return { success: true, fileName: exportFileName_(), base64: Utilities.base64Encode(resp.getBlob().getBytes()) };
+    if (resp && resp.getResponseCode() === 200) {
+      out.base64 = Utilities.base64Encode(resp.getBlob().getBytes());
+    } else {
+      // Chưa cấp quyền / lỗi tạm thời: trả link để máy vẫn tải được (tên theo Google)
+      out.url = url;
+      if (resp) out.message = "HTTP " + resp.getResponseCode();
+    }
+    return out;
   } catch (err) {
-    return { success: true, url: getExportDownloadUrl(), fileName: exportFileName_(), message: err.toString() };
+    return { success: false, message: err.toString() };
   }
 }
 
@@ -541,10 +692,15 @@ var LOG_MAX_READ = 50000;
 function getStaffLog(req) {
   try {
     var now = new Date().getTime();
-    var importAt = importAt_();
-    var from = req.range === 'batch' ? importAt : (Number(req.from) || 0);
+    var db = openData_();
+    // 'batch': tính từng thùng từ lúc nạp sheet đang chứa thùng đó, vì hai loại hàng có thể nạp khác ngày
+    var starts = req.range === 'batch' ? batchStarts_(db) : null;
+    var from = Number(req.from) || 0;
+    if (starts) {
+      from = Object.keys(starts).reduce(function(min, id) { return Math.min(min, starts[id]); }, now);
+    }
     var to = Number(req.to) || Infinity;
-    var out = { success: true, now: now, from: from, fileName: getImportFileName_(), logStart: 0, rows: [], later: [], truncated: false };
+    var out = { success: true, now: now, from: from, fileName: db.fileName, logStart: 0, rows: [], later: [], truncated: false };
 
     var log = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(LOG_SHEET_NAME);
     var lastRow = log ? log.getLastRow() : 0;
@@ -568,6 +724,7 @@ function getStaffLog(req) {
         if (written < from) { done = true; break; }
         var at = new Date(data[i][0]).getTime();
         if (!at || at < from) continue;
+        if (starts && !(at >= starts[String(data[i][2])])) continue;
         (at >= to ? later : out.rows).push(logRow_(data[i], start + i));
       }
       if (done) break;
@@ -593,10 +750,11 @@ var UNDO_TYPE = 'Hoàn tác';
 
 // Đọc một lần cho mọi thùng: cột A..D để biết thùng nằm ở dòng nào, cột E..G là kệ, người, giờ
 function openBoxes_() {
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
-  var lastRow = sheet ? sheet.getLastRow() : 0;
-  if (lastRow <= 1) return { sheet: sheet, index: {}, cells: [] };
-  return { sheet: sheet, index: indexBoxInfo_(sheet, lastRow), cells: sheet.getRange(2, 5, lastRow - 1, 3).getValues() };
+  var db = openData_();
+  db.index = indexBoxInfo_(db);
+  db.cells = {};
+  db.read(5, 3).forEach(function(r) { db.cells[r.row] = r.v; });
+  return db;
 }
 
 // Tình trạng hiện tại của một thùng trên Sheet dữ liệu; null nếu không có thùng
@@ -607,7 +765,7 @@ function readBox_(db, boxId) {
   var box = { id: id, info: info, bin: "", operator: "", updatedTime: "", rawTime: "", mixed: false };
   var bins = {};
   info.rows.forEach(function(rowNo) {
-    var v = db.cells[rowNo - 2];
+    var v = db.cells[rowNo];
     var bin = String(v[0] || "").trim();
     bins[bin.toUpperCase()] = true;
     if (bin && !box.bin) {
@@ -626,7 +784,7 @@ function boxState_(box) {
 }
 
 // list: [{ box, values }]. Các dòng liền nhau ghi một lần, sửa cả loạt thùng không bị chậm
-function writeBoxes_(sheet, col, list) {
+function writeBoxes_(db, col, list) {
   var byRow = {};
   list.forEach(function(w) {
     w.box.info.rows.forEach(function(rowNo) { byRow[rowNo] = w.values; });
@@ -635,12 +793,8 @@ function writeBoxes_(sheet, col, list) {
   toRuns_(rows).forEach(function(run) {
     var vals = [];
     for (var i = 0; i < run[1]; i++) vals.push(byRow[run[0] + i]);
-    sheet.getRange(run[0], col, run[1], vals[0].length).setValues(vals);
+    db.range(run[0], col, run[1], vals[0].length).setValues(vals);
   });
-}
-
-function importAt_() {
-  return Number(PropertiesService.getScriptProperties().getProperty('IMPORT_AT')) || 0;
 }
 
 // Mã chung cho mọi dòng nhật ký của cùng một lần sửa
@@ -653,8 +807,8 @@ function cleanReason_(reason) {
 }
 
 // Một dòng nhật ký của quản lý. box: tình trạng trước khi sửa (giữ lại người và giờ để hoàn tác được)
-function editRow_(now, fileName, box, newBin, label, reason, blame, newOperator, editId) {
-  return [now, MANAGER_NAME, box.id, box.info.inboundNo, box.info.qty, box.bin, newBin, (newBin || box.bin).slice(0, 3), fileName, now,
+function editRow_(now, box, newBin, label, reason, blame, newOperator, editId) {
+  return [now, MANAGER_NAME, box.id, box.info.inboundNo, box.info.qty, box.bin, newBin, (newBin || box.bin).slice(0, 3), box.info.batch.fileName, now,
           label, reason, blame, newOperator, editId, box.operator, box.rawTime];
 }
 
@@ -677,7 +831,7 @@ function getBoxHistory(boxId) {
     var box = readBox_(openBoxes_(), boxId);
     if (!box) return { success: true, found: false };
 
-    var out = { success: true, found: true, now: new Date().getTime(), importAt: importAt_(), box: boxState_(box), log: [] };
+    var out = { success: true, found: true, now: new Date().getTime(), importAt: box.info.batch.importAt, box: boxState_(box), log: [] };
     var log = ss.getSheetByName(LOG_SHEET_NAME);
     var lastLog = log ? log.getLastRow() : 0;
     if (lastLog <= 1) return out;
@@ -705,7 +859,6 @@ function adminEdit(req) {
     if (!reason) return { success: false, message: "Cần ghi lý do sửa!" };
 
     var db = openBoxes_();
-    var sheet = db.sheet;
     var box = readBox_(db, req.boxId);
     if (!box) return { success: false, message: "Không tìm thấy thùng này trên Sheet!" };
 
@@ -720,13 +873,12 @@ function adminEdit(req) {
 
     var now = new Date();
     var blame = cleanName_(req.blame);
-    var fileName = getImportFileName_();
     var other = null;
     if (req.type === 'swap') other = readBox_(db, req.otherId);
     // Các dòng đang lệch nhau thì sửa xong không dựng lại chỗ lệch được: không cấp mã, tức là không cho hoàn tác
     var editId = box.mixed || (other && other.mixed) ? "" : newEditId_(now);
     var row = function(b, newBin, blameWho, newOperator) {
-      return editRow_(now, fileName, b, newBin, label, reason, blameWho, newOperator, editId);
+      return editRow_(now, b, newBin, label, reason, blameWho, newOperator, editId);
     };
     var logRows = [];
 
@@ -735,11 +887,11 @@ function adminEdit(req) {
       if (!/^[A-Z]\d{8}$/.test(bin)) return { success: false, message: "Vị trí kệ không hợp lệ!" };
       if (bin === box.bin.toUpperCase() && !box.mixed) return { success: false, message: "Thùng đang ở đúng kệ này rồi!" };
       logRows.push(row(box, bin, blame, ""));
-      writeBoxes_(sheet, 5, [{ box: box, values: [bin, box.operator] }]);
+      writeBoxes_(db, 5, [{ box: box, values: [bin, box.operator] }]);
       box.bin = bin;
     } else if (req.type === 'clear') {
       logRows.push(row(box, "", blame, ""));
-      writeBoxes_(sheet, 5, [{ box: box, values: ["", "", ""] }]);
+      writeBoxes_(db, 5, [{ box: box, values: ["", "", ""] }]);
       box.bin = box.operator = box.updatedTime = "";
     } else if (req.type === 'swap') {
       if (!other || other.id === box.id) return { success: false, message: "Chưa chọn đúng thùng để đổi chỗ!" };
@@ -748,7 +900,7 @@ function adminEdit(req) {
       // Lẫn 2 thùng là một lỗi, nên chỉ ghi lỗi ở một dòng: dòng của thùng do người đó lên kệ
       var onOther = blame !== cleanName_(box.operator) && blame === cleanName_(other.operator);
       logRows.push(row(box, other.bin, onOther ? "" : blame, ""), row(other, box.bin, onOther ? blame : "", ""));
-      writeBoxes_(sheet, 5, [{ box: box, values: [other.bin, box.operator] }, { box: other, values: [box.bin, other.operator] }]);
+      writeBoxes_(db, 5, [{ box: box, values: [other.bin, box.operator] }, { box: other, values: [box.bin, other.operator] }]);
       var keep = box.bin;
       box.bin = other.bin;
       other.bin = keep;
@@ -759,7 +911,7 @@ function adminEdit(req) {
       if (!name || (employees.length && employees.indexOf(name) === -1)) return { success: false, message: "Nhân viên không có trong danh sách!" };
       if (name === cleanName_(box.operator)) return { success: false, message: "Thùng đang ghi đúng tên này rồi!" };
       logRows.push(row(box, box.bin, blame, name));
-      writeBoxes_(sheet, 6, [{ box: box, values: [name] }]);
+      writeBoxes_(db, 6, [{ box: box, values: [name] }]);
       box.operator = name;
     }
     if (req.type !== 'operator') box.mixed = false;
@@ -791,7 +943,6 @@ function adminBulk(req) {
     var db = openBoxes_();
     var now = new Date();
     var editId = newEditId_(now);
-    var fileName = getImportFileName_();
     var seen = {};
     var writes = [], logRows = [], boxes = [], skipped = [];
     items.forEach(function(item) {
@@ -808,14 +959,14 @@ function adminBulk(req) {
       if (!/^[A-Z]\d{8}$/i.test(box.bin)) return skip("vị trí kệ sai định dạng, cần sửa riêng");
       var bin = prefix + box.bin.slice(3);
       if (bin === box.bin.toUpperCase()) return skip("đã ở đúng khu " + prefix);
-      logRows.push(editRow_(now, fileName, box, bin, EDIT_TYPES.bin, reason, req.blame ? cleanName_(box.operator) : "", "", editId));
+      logRows.push(editRow_(now, box, bin, EDIT_TYPES.bin, reason, req.blame ? cleanName_(box.operator) : "", "", editId));
       writes.push({ box: box, values: [bin] });
       box.bin = bin;
       boxes.push(boxState_(box));
     });
     if (!writes.length) return { success: false, message: "Không sửa được thùng nào.", boxes: boxes, skipped: skipped };
 
-    writeBoxes_(db.sheet, 5, writes);
+    writeBoxes_(db, 5, writes);
     var logged = logEdits_(logRows);
     return { success: true, count: writes.length, boxes: boxes, skipped: skipped, logged: logged, id: logged ? editId : "" };
   } catch (err) {
@@ -852,9 +1003,9 @@ function getRecentEdits() {
     var lastRow = log ? log.getLastRow() : 0;
     if (lastRow <= 1) return out;
     var start = Math.max(2, lastRow - RECENT_ROWS + 1);
-    var importAt = importAt_();
+    var starts = batchStarts_(openData_());
     var rows = log.getRange(start, 1, lastRow - start + 1, Math.min(LOG_HEADERS.length, log.getMaxColumns())).getValues()
-      .filter(function(d) { return new Date(d[9]).getTime() >= importAt; });
+      .filter(function(d) { return new Date(d[9]).getTime() >= starts[String(d[2])]; });
     var now = currentChanges_(rows);
     var groups = {};
     for (var i = rows.length - 1; i >= 0; i--) {
@@ -897,12 +1048,9 @@ function adminUndo(id, onlyBox) {
     if (first < 0) return { success: false, message: "Không tìm thấy lần sửa này!" };
 
     var rows = log.getRange(first, 1, lastRow - first + 1, LOG_HEADERS.length).getValues();
-    if (new Date(rows[0][9]).getTime() < importAt_()) return { success: false, message: "Đã nạp file mới sau lần sửa này, không hoàn tác được nữa!" };
-
     var changes = currentChanges_(rows);
     var db = openBoxes_();
     var now = new Date();
-    var fileName = getImportFileName_();
     var writes = [], logRows = [], boxes = [], skipped = [];
     var label = "";
     rows.forEach(function(d, k) {
@@ -916,6 +1064,7 @@ function adminUndo(id, onlyBox) {
         if (box) boxes.push(boxState_(box));
       };
       if (!box) return skip("không còn trên Sheet");
+      if (new Date(d[9]).getTime() < box.info.batch.importAt) return skip("đã được nạp lại từ file mới");
       if (changes.undone[id + "|" + boxId]) return skip("đã hoàn tác rồi");
       var bin = String(d[6] || "").trim().toUpperCase();
       var operator = !bin ? "" : d[10] === EDIT_TYPES.operator ? d[13] : d[15];
@@ -923,7 +1072,7 @@ function adminUndo(id, onlyBox) {
         return skip("đã có thay đổi sau lần sửa này, đang ở kệ " + (box.bin || "(trống)"));
       }
       var oldBin = String(d[5] || "").trim();
-      logRows.push(editRow_(now, fileName, box, oldBin, UNDO_TYPE, label, "", "", id));
+      logRows.push(editRow_(now, box, oldBin, UNDO_TYPE, label, "", "", id));
       writes.push({ box: box, values: [oldBin, String(d[15] || ""), d[16] || ""] });
       box.bin = oldBin;
       box.operator = String(d[15] || "");
@@ -937,7 +1086,7 @@ function adminUndo(id, onlyBox) {
                boxes: half ? [] : boxes, skipped: skipped };
     }
 
-    writeBoxes_(db.sheet, 5, writes);
+    writeBoxes_(db, 5, writes);
     return { success: true, count: writes.length, boxes: boxes, skipped: skipped, logged: logEdits_(logRows) };
   } catch (err) {
     return { success: false, message: err.toString() };

@@ -57,6 +57,20 @@ git push -u origin main
 - Mở một thùng thì app hỏi Sheet vị trí mới nhất của thùng đó; mỗi 20 giây app tự lấy vị trí kệ mới nhất của mọi thùng.
 - Khi lưu, app gửi kèm vị trí kệ mà nó đang thấy. Sheet đã bị người khác đổi trước thì server không ghi đè mà báo lại để người dùng chọn.
 
+## Hai loại hàng: 進貨 và 退貨
+
+Mỗi loại hàng nằm ở một sheet riêng, tên sheet là **進貨** và **退貨**. Nhân viên quét chung cả hai loại trên cùng một màn, vị trí kệ tự ghi vào đúng sheet.
+
+Trang quản trị → **File Excel**, mỗi loại hàng một thẻ:
+
+- **Nạp file**: chỉ thay dữ liệu của loại hàng đó, loại kia không bị đụng tới. Nạp lúc nào cũng được, kể cả khi loại kia đang làm dở.
+- **Xuất file**: tải về đúng tên file đã nạp.
+- **Dọn trống**: đợt sau không có loại hàng đó thì xoá đi, để máy nhân viên không còn hiện thùng cũ.
+
+Không đổi tên hai sheet này và không đổi thứ tự cột.
+
+Bản cũ để cả hai loại chung trong sheet `工作表1`. Sau khi deploy bản mới, script tự tách sheet đó thành hai sheet (mã thùng bắt đầu bằng `H` và số là 退貨, còn lại là 進貨), giữ nguyên kệ, người, giờ và màu. Sheet gộp được đổi tên thành **Bản gộp cũ** để dự phòng, kiểm tra xong thì xoá được.
+
 ## Theo dõi nhân viên
 
 Ở trang quản trị `…/admin` (nhập PIN một lần, đóng tab là khoá):
