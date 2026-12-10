@@ -21,6 +21,7 @@ const { makeServer, makeDom, helpers, check, tick, finish } = require('./helpers
   const dom = makeDom({ server });
   const { d, g, $, modalOpen, dlgBtn, key, typeBox, enterBox, typeBin, binEnter, stored, recentStatus } = helpers(dom);
   await tick(60);
+  check('tiến độ: tổng số hộp giày', $('progText').textContent.includes('7 / 12 hộp giày'), $('progText').textContent);
   check('tải dữ liệu: 4 thùng, tiến độ 1/4', Object.keys(g('BOX_MAP')).length === 4 && /1<\/b> \/ 4/.test($('progText').innerHTML));
 
   // ---- Tìm thùng ----
@@ -44,6 +45,7 @@ const { makeServer, makeDom, helpers, check, tick, finish } = require('./helpers
   check('lọc ký tự lạ, đủ 6 số: nút Lưu sáng', g('digits') === '123456' && !$('btnSave').disabled);
   $('btnSave').click();
   check('lưu: về bước 1 ngay, không chờ server', !$('viewScan').hidden && d.activeElement === $('boxInput'));
+  check('tiến độ: số hộp giày cộng theo, cập nhật ngay khi lưu', $('progText').textContent.includes('8 / 12 hộp giày'), $('progText').textContent);
   check('lưu: bộ nhớ + tiến độ cập nhật ngay', g(`BOX_MAP['IDAF261015B7'].bin`) === 'S15123456' && /2<\/b> \/ 4/.test($('progText').innerHTML));
   check('lưu: hàng chờ lưu trong máy, vị trí cũ = trống', stored().length === 1 && stored()[0].prevBin === '');
   check('lưu: thanh trạng thái "đang lưu"', /Đang lưu 1 thùng/.test($('syncText').textContent));

@@ -31,6 +31,7 @@ const visible = (h) => ['pgProgress', 'pgBox', 'viewStaff', 'viewEmp', 'pgFile']
     check('PIN riêng: không hiện cảnh báo PIN mặc định', h.$('pinWarn').hidden);
 
     // ---- Tiến độ ----
+    check('tiến độ: tổng số hộp giày', h.$('pairs').textContent === 'Tổng 12 hộp giày · đã lên kệ 7 · còn 5', h.$('pairs').textContent);
     check('tiến độ: 1 / 4 đã lên kệ, còn 3', /1 \/ 4/.test(h.$('tiles').textContent) && h.$('tiles').querySelectorAll('b')[1].textContent === '3', h.$('tiles').textContent.replace(/\s+/g, ' '));
     const rows = [...h.$('missList').querySelectorAll('.row')];
     check('tiến độ: liệt kê thùng chưa lên kệ, chạm vào là mở thùng', rows.length === 3 && rows.every(r => r.tagName === 'BUTTON'));

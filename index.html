@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" id="themeColor" content="#0b6bcb">
   <title>Lên Kệ Kho</title>
-  <link rel="stylesheet" href="app.css?v=7fd43e6c">
+  <link rel="stylesheet" href="app.css?v=244f5891">
 </head>
 <body data-floor="1">
 
@@ -142,7 +142,7 @@
     <div class="flash-bin" id="flashBin"></div>
   </div>
 
-  <script src="common.js?v=02fcba09"></script>
+  <script src="common.js?v=23e92568"></script>
   <script>
     let operator = cleanName(store.get("WAREHOUSE_OPERATOR"));
     let floor = parseInt(store.get("WAREHOUSE_FLOOR"), 10) || null;
@@ -238,7 +238,9 @@
       const done = BOX_LIST.filter((b) => b.bin).length;
       const pct = total ? Math.round((done / total) * 100) : 0;
       $("progBar").style.width = pct + "%";
-      $("progText").innerHTML = total ? `<b>${done}</b> / ${total} thùng đã lên kệ` : "Chưa có dữ liệu";
+      const qty = countPairs(BOX_LIST);
+      $("progText").innerHTML = total
+        ? `<b>${done}</b> / ${total} thùng đã lên kệ<br><b>${qty.done}</b> / ${qty.total} hộp giày` : "Chưa có dữ liệu";
       $("progPct").innerHTML = total ? `${pct}% · <span class="prog-more">Còn ${total - done} ›</span>` : "";
       if (!$("viewMissing").hidden) renderMissing();
       renderSide();

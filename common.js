@@ -58,6 +58,12 @@ function groupBoxes(rawItems) {
   return map;
 }
 
+// Tổng số hộp giày của các thùng, và bao nhiêu hộp đã lên kệ
+function countPairs(list) {
+  const sum = (boxes) => boxes.reduce((n, b) => n + b.totalQty, 0);
+  return { total: sum(list), done: sum(list.filter((b) => b.bin)) };
+}
+
 // ---------- THÙNG CHƯA LÊN KỆ + CẦN KIỂM TRA ----------
 const BIN_RE = new RegExp("^(" + Object.values(AREAS).map((a) => a.prefix).join("|") + ")\\d{6}$", "i");
 const byBoxId = (a, b) => a.boxId.localeCompare(b.boxId, undefined, { numeric: true });

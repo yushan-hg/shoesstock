@@ -129,6 +129,8 @@ async function twoSheets() {
   await reload();
   check('thẻ: tiến độ riêng từng loại', h.text(IN).includes('2 / 2 thùng ✅') && h.text(OUT).includes('1 / 3 thùng · còn 2'), h.text(IN) + h.text(OUT));
 
+  check('thẻ: tổng số hộp giày riêng từng loại', h.text(IN).includes('Tổng 16 hộp giày · đã lên kệ 16') && h.text(OUT).includes('Tổng 10 hộp giày · đã lên kệ 3'), h.text(OUT));
+
   let f = await h.download(IN);
   check('xuất 進貨: đúng tên, chỉ có dòng 進貨, đủ vị trí kệ', f.name === IN_FILE && f.sheets === 1 && j(f.rows) === j([
     ['進倉單號', '貨主單號', '料號', '數量', '儲位', null, null],

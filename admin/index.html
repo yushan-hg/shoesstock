@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#334155">
   <meta name="robots" content="noindex, nofollow">
   <title>Quản Trị Kho</title>
-  <link rel="stylesheet" href="../app.css?v=7fd43e6c">
+  <link rel="stylesheet" href="../app.css?v=244f5891">
 </head>
 <body data-page="admin">
 
@@ -50,6 +50,7 @@
       </div>
       <div class="progress"><div class="progress-bar" id="progBar"></div></div>
       <div class="tiles" id="tiles"></div>
+      <div class="pairs" id="pairs" hidden></div>
       <div id="missCheck"></div>
       <div id="missList"></div>
     </section>
@@ -240,7 +241,7 @@
     </div>
   </div>
 
-  <script src="../common.js?v=02fcba09"></script>
+  <script src="../common.js?v=23e92568"></script>
   <script>
     let pin = "";
     let BOX_MAP = {};
@@ -380,7 +381,7 @@
           KINDS = {};
           (res.kinds || []).forEach((k, i) => {
             const boxes = BOX_LIST.filter((b) => b.items.some((it) => it.k === i));
-            KINDS[k.name] = { fileName: k.fileName, importAt: k.importAt, total: boxes.length, done: boxes.filter((b) => b.bin).length };
+            KINDS[k.name] = { fileName: k.fileName, importAt: k.importAt, total: boxes.length, done: boxes.filter((b) => b.bin).length, qty: countPairs(boxes) };
           });
           lastLoadAt = Date.now();
           lastSyncText = `${res.items.length} dòng · cập nhật ${clock()}`;
@@ -404,9 +405,12 @@
       const pct = total ? Math.round((done / total) * 100) : 0;
       $("progBar").style.width = pct + "%";
       $("missSub").textContent = !lastLoadAt ? "Đang tải…" : importFileName ? `📄 ${importFileName}` : "File nạp trước đây chưa có tên";
+      const qty = countPairs(BOX_LIST);
+      $("pairs").hidden = !total;
+      $("pairs").innerHTML = `Tổng <b>${qty.total}</b> hộp giày · đã lên kệ <b>${qty.done}</b> · còn <b>${qty.total - qty.done}</b>`;
       $("tiles").innerHTML = `
-        <div class="tile"><b>${done}<small> / ${total}</small></b><span>đã lên kệ (${pct}%)</span></div>
-        <div class="tile"><b>${data.missing.length}</b><span>chưa lên kệ</span></div>
+        <div class="tile"><b>${done}<small> / ${total}</small></b><span>thùng đã lên kệ (${pct}%)</span></div>
+        <div class="tile"><b>${data.missing.length}</b><span>thùng chưa lên kệ</span></div>
         <div class="tile${data.check.length ? " warn" : ""}"><b>${data.check.length}</b><span>cần kiểm tra</span></div>`;
       $("btnShare").hidden = !total;
       renderMissingLists(data, total, goBox);
@@ -430,7 +434,8 @@
           <h2>${kind}</h2>
           ${!k ? `<p>Đang tải…</p>` : !k.total ? `<p>Chưa có dữ liệu.</p>` : `
             <p><b>${esc(k.fileName || "File chưa có tên")}</b>${k.importAt ? ` · nạp ${new Date(k.importAt).getDate()}/${new Date(k.importAt).getMonth() + 1} lúc ${clock(k.importAt)}` : ""}</p>
-            <p>Đã lên kệ <b>${k.done} / ${k.total}</b> thùng${full ? " ✅" : ` · còn ${k.total - k.done}`}</p>`}
+            <p>Đã lên kệ <b>${k.done} / ${k.total}</b> thùng${full ? " ✅" : ` · còn ${k.total - k.done}`}</p>
+            <p>Tổng <b>${k.qty.total}</b> hộp giày · đã lên kệ <b>${k.qty.done}</b></p>`}
           <button class="cta" data-act="import">📥 Nạp file ${kind}</button>
           ${k && k.total ? `
             <button class="cta cta-2" data-act="export">📤 Xuất file ${kind}</button>

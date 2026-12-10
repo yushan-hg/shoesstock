@@ -83,7 +83,7 @@ input { font-family: inherit; }
 /* TIẾN ĐỘ */
 .progress { height: 6px; margin-top: 12px; border-radius: 5px; background: #dce2ea; overflow: hidden; }
 .progress-bar { height: 100%; width: 0; background: var(--accent); border-radius: 5px; transition: width 0.4s; }
-.progress-label { display: flex; justify-content: space-between; margin: 6px 0 14px; font-size: 13px; color: var(--text-2); }
+.progress-label { display: flex; justify-content: space-between; margin: 6px 0 14px; font-size: 13px; line-height: 1.5; text-align: left; color: var(--text-2); }
 .progress-label b { color: var(--text); }
 .prog { display: block; width: 100%; border: none; background: none; padding: 0; text-align: left; font: inherit; color: inherit; }
 .prog-more { color: var(--accent-dark); font-weight: 600; }
@@ -550,6 +550,8 @@ body[data-page="admin"] {
 .tile small { font-size: 14px; font-weight: 500; color: var(--text-2); }
 .tile span { font-size: 13px; color: var(--text-2); }
 .tile.warn b { color: var(--warn); }
+.pairs { margin: -4px 0 14px; font-size: 15px; color: var(--text-2); }
+.pairs b { color: var(--text); }
 
 .file-cards { display: grid; gap: 12px; margin-top: 12px; }
 .file-card { padding: 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow); }
