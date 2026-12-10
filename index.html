@@ -53,6 +53,7 @@
     input { font-family: inherit; }
 
     .app { max-width: 520px; margin: 0 auto; padding: 0 14px calc(24px + env(safe-area-inset-bottom)); }
+    .side { display: none; }
 
     /* HEADER: cả dải màu theo tầng */
     .hdr {
@@ -72,7 +73,7 @@
     .hdr-mid { flex: 1; min-width: 0; }
     .hdr-op { font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .sync {
-      display: inline-flex; align-items: center; gap: 5px; border: none; background: none; padding: 1px 0;
+      display: inline-flex; align-items: center; gap: 5px; border: none; background: none; padding: 1px 0; text-align: left;
       font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, 0.9);
     }
     .sync .dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, 0.6); }
@@ -360,6 +361,152 @@
     .flash-box { font-size: 18px; font-weight: 500; word-break: break-all; opacity: 0.9; }
     .flash-arrow { font-size: 18px; opacity: 0.7; }
     .flash-bin { font-size: 34px; font-weight: 700; }
+
+    /* ==================== CÁC CỠ MÀN HÌNH ====================
+       Điện thoại (< 700px)          : một cột, như các luật ở trên
+       Máy tính bảng dọc, điện thoại
+       xoay ngang (700 – 999px)      : danh sách 2 cột, màn thùng chia đôi
+       Bảng ngang, laptop, PC (1000+): menu cố định bên trái, danh sách nhiều cột, thống kê dạng bảng */
+
+    /* Bàn phím: thấy rõ đang đứng ở nút nào */
+    button:focus-visible, .tab-day:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .hdr button:focus-visible { outline-color: #ffffff; }
+
+    /* Chuột: chỉ máy có chuột thật, để điện thoại không bị dính màu sau khi chạm */
+    @media (hover: hover) and (pointer: fine) {
+      .row:hover, .staff-card:hover { border-color: var(--accent); background: var(--accent-soft); }
+      .recent-row:hover, .menu-item:hover { background: var(--surface-2); }
+      .back:hover, .prog:hover .prog-more { text-decoration: underline; }
+      .cta:hover:enabled, .bin-save:hover:enabled, .btn:hover { filter: brightness(0.94); }
+      .icon-btn:hover { background: rgba(255, 255, 255, 0.32); }
+      .copy-btn:hover, .tab:hover, .emp-btn:hover:not(.on), .ghost-btn:hover { border-color: var(--accent); }
+    }
+
+    /* Máy quét cầm tay màn nhỏ */
+    @media (max-width: 359px) {
+      .hdr { gap: 8px; }
+      .sync { font-size: 12px; line-height: 1.25; }
+      .slot-pre { padding: 0 9px; font-size: 18px; }
+      .bin-input { padding: 0 9px; font-size: 21px; letter-spacing: 0.05em; }
+      .bin-save { width: 62px; font-size: 17px; }
+      .floor-card { height: 80px; padding: 8px; }
+      .floor-card .fn { font-size: 16px; }
+      .floor-card .fp { font-size: 12px; }
+      .miss-head { flex-wrap: wrap; }
+      .tab { font-size: 13px; padding: 0 4px; }
+      .tabs { gap: 6px; }
+      .scan-input::placeholder { font-size: 15px; }
+    }
+
+    @media (min-width: 700px) {
+      .app {
+        max-width: 960px;
+        --gl: max(24px, env(safe-area-inset-left)); --gr: max(24px, env(safe-area-inset-right));
+        padding-left: var(--gl); padding-right: var(--gr);
+      }
+      /* Dải màu chạy hết bề ngang màn hình, nội dung vẫn thẳng hàng với phần dưới */
+      .hdr {
+        margin: 0; padding-left: 0; padding-right: 0;
+        box-shadow: 0 0 0 100vmax var(--accent); clip-path: inset(0 -100vmax);
+      }
+      .progress { height: 8px; }
+      .progress-label { font-size: 14px; }
+      .file-name { font-size: 14px; }
+
+      .results { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+      .more { grid-column: 1 / -1; }
+      .recent-row { padding: 10px 16px; gap: 16px; }
+
+      /* Màn thùng: thông tin bên trái, nhập kệ bên phải */
+      #viewBox { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 20px; align-items: start; align-content: start; }
+      #viewBox .back { grid-column: 1 / -1; justify-self: start; }
+      #viewBox .box-card { grid-column: 1; grid-row: 2; }
+      #viewBox .bin-panel, #viewBox .ghost-btn { grid-column: 2; grid-row: 2; margin-top: 0; }
+      #viewBox .bin-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; box-shadow: var(--shadow); }
+      .sku-list { max-height: max(240px, 100dvh - 440px); }
+
+      #staffList { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+      #staffList > :not(.staff-card) { grid-column: 1 / -1; }
+      .staff-card { margin: 0; }
+      .tabs { max-width: 480px; }
+      #viewEmp { max-width: 640px; }
+
+      .setup { display: flex; }
+      .setup-in {
+        max-width: 560px; width: 100%; margin: auto; padding: 28px; border-radius: 20px;
+        background: var(--surface); border: 1px solid var(--line); box-shadow: 0 10px 40px rgba(15, 23, 42, 0.08);
+      }
+      .dlg { max-width: 420px; padding: 24px 22px 20px; }
+      .sheet-wrap { align-items: center; padding: 20px; }
+      .sheet { max-width: 460px; max-height: 100%; overflow-y: auto; border-radius: 18px; padding: 12px 16px 16px; }
+      .grabber { display: none; }
+    }
+
+    /* Điện thoại xoay ngang: chiều cao rất ít, không ghim thanh trên cùng */
+    @media (min-width: 560px) and (max-height: 480px) {
+      .hdr { position: static; padding-top: 6px; padding-bottom: 6px; }
+      .progress-label { margin-bottom: 8px; }
+      .back { min-height: 36px; margin-bottom: 0; }
+      .sku-list { max-height: 160px; }
+      .setup h1 { margin-bottom: 8px; }
+      .floor-card { height: 70px; }
+    }
+
+    @media (min-width: 1000px) {
+      .app {
+        max-width: 1400px; min-height: 100dvh;
+        display: grid; grid-template-columns: 250px minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 32px;
+        --gl: max(32px, env(safe-area-inset-left)); --gr: max(32px, env(safe-area-inset-right));
+      }
+      .hdr { grid-column: 1 / -1; }
+      .hdr .icon-btn { display: none; }        /* menu đã nằm sẵn bên trái */
+      .side {
+        display: block; grid-column: 1; grid-row: 2 / 4; align-self: start;
+        position: sticky; top: 84px; max-height: calc(100dvh - 100px); overflow-y: auto; margin: 16px -8px 0; padding: 0 8px 8px;
+      }
+      .prog, .app > section { grid-column: 2; min-width: 0; }
+      .prog { grid-row: 2; padding-top: 6px; }
+      .app > section { grid-row: 3; }
+
+      .side .sheet-title { margin: 16px 10px 4px; }
+      .side .sheet-title:first-child { margin-top: 0; }
+      .side .menu-item { min-height: 46px; gap: 10px; padding: 7px 10px; }
+      .side .menu-item .ic { width: 30px; height: 30px; border-radius: 8px; background: none; }
+      .side .menu-item .tx b { font-size: 15px; font-weight: 500; }
+      .side .menu-item .tx { min-width: 0; }
+      .side .menu-item .tx small { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .side .menu-item[aria-current] { background: var(--accent-soft); color: var(--accent-dark); }
+      .side .menu-item[aria-current] .tx b { font-weight: 700; }
+      .side .menu-item[aria-current] .tx small { color: inherit; }
+
+      .scan-field { max-width: 640px; }
+      .recent { max-width: 640px; }
+      .back { display: inline-block; }
+
+      /* Mỗi nhân viên một dòng, các cột số thẳng hàng để so sánh */
+      #staffList { grid-template-columns: 1fr; gap: 8px; }
+      .staff-card { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); align-items: center; gap: 20px; padding: 12px 18px; }
+      .staff-nums { margin-top: 0; grid-template-columns: 5fr 5fr 7fr 7fr; }
+      .staff-nums > span { display: flex; align-items: baseline; justify-content: flex-end; gap: 5px; }
+      .staff-nums b { display: inline; }
+      .log-row { padding: 10px 18px; gap: 18px; }
+      .log-main small { display: inline; margin: 0 0 0 10px; }
+      .log-main small.warn { display: block; margin: 3px 0 0; }
+
+      /* Màn lớn: báo lưu xong bằng một thẻ ở trên, không phủ xanh cả màn hình */
+      .flash {
+        inset: 24px auto auto 50%; transform: translateX(-50%); flex-direction: row; gap: 12px;
+        padding: 14px 24px 14px 16px; border-radius: 16px; box-shadow: 0 14px 40px rgba(15, 23, 42, 0.3);
+      }
+      .flash-check { width: 40px; height: 40px; margin: 0; font-size: 24px; }
+      .flash-arrow { transform: rotate(-90deg); }
+      .flash-bin { font-size: 26px; }
+    }
+
+    /* Màn hình rất lớn */
+    @media (min-width: 1900px) {
+      .app { max-width: 1760px; grid-template-columns: 290px minmax(0, 1fr); }
+    }
   </style>
 </head>
 <body data-floor="1">
@@ -378,6 +525,9 @@
       </div>
       <button class="icon-btn" onclick="openMenu()" aria-label="Menu">☰</button>
     </header>
+
+    <!-- Menu cố định bên trái, chỉ hiện trên màn rộng (điện thoại dùng nút ☰) -->
+    <nav class="side" id="side" aria-label="Menu"></nav>
 
     <!-- Chạm vào tiến độ để xem thùng chưa lên kệ -->
     <button class="prog" onclick="openMissing(true)" aria-label="Xem thùng chưa lên kệ">
@@ -648,6 +798,7 @@
 
     function showView(id) {
       ["viewScan", "viewBox", "viewMissing", "viewStaff", "viewEmp"].forEach((v) => { $(v).hidden = v !== id; });
+      renderSide();
     }
 
     function setSync(state, text) {
@@ -679,6 +830,7 @@
       $("progText").innerHTML = total ? `<b>${done}</b> / ${total} thùng đã lên kệ` : "Chưa có dữ liệu";
       $("progPct").innerHTML = total ? `${pct}% · <span class="prog-more">Còn ${total - done} ›</span>` : "";
       if (!$("viewMissing").hidden) renderMissing();
+      renderSide();
     }
 
     // ---------- BƯỚC 1: TÌM THÙNG ----------
@@ -1013,6 +1165,7 @@
     // Súng quét / bàn phím rời gõ khi con trỏ không nằm trong ô nào: đưa vào ô nhập kệ
     function onGlobalKey(e) {
       if (!$("flash").hidden) hideFlash();
+      if (e.key === "Escape") { onEscape(); return; }
       if (anyOverlayOpen() || $("viewBox").hidden || $("binPanel").hidden) return;
       if (e.target && e.target.tagName === "INPUT") return;
       if (/^[0-9sSlL]$/.test(e.key)) {
@@ -1021,9 +1174,20 @@
         inp.value += e.key;
         inp.focus();
         onBinInput();
-      } else if (e.key === "Escape") {
-        backToScan();
       }
+    }
+
+    // Esc = đóng lớp đang mở, không thì lùi lại một màn
+    function onEscape() {
+      if (!$("dlg").hidden) {
+        const btn = $("dlgActions").querySelector(".btn-ghost") || $("dlgActions").querySelector(".btn");
+        if (btn) btn.click();
+      } else if (!$("menu").hidden) closeMenu();
+      else if (!$("setup").hidden) { if (!$("setupCancel").hidden) closeSetup(); }
+      else if (!$("viewBox").hidden) goBack();
+      else if (!$("viewStaff").hidden) staffGoBack();
+      else if (!$("viewEmp").hidden) return;       // đang gõ danh sách, không bỏ ngang
+      else backToScan();
     }
 
     // Bấm lưu là xong ngay trên máy; việc ghi lên Sheet chạy ngầm qua hàng chờ
@@ -1342,6 +1506,7 @@
       employees = Array.isArray(list) ? list : [];
       employeesKnown = true;
       store.set(EMPLOYEES_KEY, JSON.stringify(employees));
+      renderSide();
       if (!$("setup").hidden) renderSetup();
       else askOperatorIfNeeded();
     }
@@ -1417,10 +1582,17 @@
     }
     function renderOperator() {
       $("hdrOp").textContent = operator || "Chưa nhập tên";
+      renderSide();
     }
 
     // ---------- MENU ----------
+    const wideMq = window.matchMedia ? window.matchMedia("(min-width: 1000px)") : null;
+    const isWide = () => !!(wideMq && wideMq.matches);
+    // Xoay máy, kéo cửa sổ: đổi giữa menu bật lên và menu bên trái
+    if (wideMq && wideMq.addEventListener) wideMq.addEventListener("change", () => { closeMenu(); renderSide(); });
+
     function openMenu() {
+      if (isWide()) { renderSide(); return; }
       renderMenu();
       $("menu").hidden = false;
     }
@@ -1428,10 +1600,19 @@
       $("menu").hidden = true;
     }
     function renderMenu() {
+      renderMenuItems($("menuBody"), menuItems());
+    }
+
+    function renderSide() {
+      if (!isWide()) { $("side").innerHTML = ""; return; }
+      renderMenuItems($("side"), [{ ic: "📦", b: "Quét thùng", s: "", view: "viewScan", fn: () => backToScan() }].concat(menuItems().slice(1)));
+    }
+
+    function menuItems() {
       const items = [
         { t: "Ca làm việc" },
         { ic: "👤", b: "Đổi nhân viên / khu vực", s: `${operator || "Chưa nhập"} · ${floor ? area().name : "Chưa chọn"} (${prefix()})`, fn: openSetup },
-        { ic: "📋", b: "Thùng chưa lên kệ", s: `Còn ${BOX_LIST.filter((b) => !b.bin).length} thùng · xem & gửi danh sách`, fn: () => { closeMenu(); openMissing(true); } },
+        { ic: "📋", b: "Thùng chưa lên kệ", s: `Còn ${BOX_LIST.filter((b) => !b.bin).length} thùng · xem & gửi danh sách`, view: "viewMissing", fn: () => { closeMenu(); openMissing(true); } },
         { ic: "🔄", b: "Tải lại dữ liệu", s: lastLoadAt ? `Lần cuối ${clock(lastLoadAt)}` : "Chưa tải", fn: () => { closeMenu(); loadData(); } },
         { t: "Quản trị" }
       ];
@@ -1439,18 +1620,25 @@
         items.push(
           { ic: "📥", b: "Nạp file Excel mới", s: "Thay toàn bộ dữ liệu trên Sheet", fn: () => { closeMenu(); $("fileInput").click(); } },
           { ic: "📤", b: "Xuất file đã xong", s: importFileName ? `Tải về: ${exportFileName()}` : "Tải về file .xlsx", fn: () => { closeMenu(); exportCompletedFile(); } },
-          { ic: "📊", b: "Theo dõi nhân viên", s: "Số thùng, số hộp, tốc độ của từng người", fn: () => { closeMenu(); openStaff(); } },
-          { ic: "👥", b: "Danh sách nhân viên", s: employees.length ? `${employees.length} người` : "Chưa có · nhân viên đang tự gõ tên", fn: () => { closeMenu(); openEmployees(); } },
+          { ic: "📊", b: "Theo dõi nhân viên", s: "Số thùng, số hộp, tốc độ của từng người", view: "viewStaff", fn: () => { closeMenu(); openStaff(); } },
+          { ic: "👥", b: "Danh sách nhân viên", s: employees.length ? `${employees.length} người` : "Chưa có · nhân viên đang tự gõ tên", view: "viewEmp", fn: () => { closeMenu(); openEmployees(); } },
           { ic: "🔒", b: "Khoá quản trị", s: "", fn: () => {
             adminPin = "";
             if (!$("viewStaff").hidden || !$("viewEmp").hidden) backToScan(false);
             renderMenu();
+            renderSide();
           } }
         );
       } else {
         items.push({ ic: "🔐", b: "Mở quản trị", s: "Cần mã PIN", fn: () => { closeMenu(); askPin(); } });
       }
-      const body = $("menuBody");
+      return items;
+    }
+
+    function renderMenuItems(body, items) {
+      // Đang xem một thùng thì vẫn sáng mục đã mở thùng đó
+      const current = !$("viewBox").hidden ? (returnToMissing ? "viewMissing" : "viewScan")
+        : ["viewScan", "viewMissing", "viewStaff", "viewEmp"].find((v) => !$(v).hidden);
       body.innerHTML = "";
       items.forEach((it) => {
         if (it.t) {
@@ -1463,6 +1651,7 @@
         const el = document.createElement("button");
         el.className = "menu-item";
         el.innerHTML = `<span class="ic">${it.ic}</span><span class="tx"><b>${esc(it.b)}</b>${it.s ? `<small>${esc(it.s)}</small>` : ""}</span>`;
+        if (it.view && it.view === current) el.setAttribute("aria-current", "page");
         el.onclick = it.fn;
         body.appendChild(el);
       });

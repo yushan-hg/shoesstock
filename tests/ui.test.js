@@ -97,7 +97,7 @@ function makeServer() {
   return st;
 }
 
-function makeDom({ seed = true, floor = '2', outbox = null, server }) {
+function makeDom({ seed = true, floor = '2', outbox = null, server, media = null }) {
   return new JSDOM(html, {
     url: 'https://example.test/',
     runScripts: 'dangerously',
@@ -111,6 +111,7 @@ function makeDom({ seed = true, floor = '2', outbox = null, server }) {
       win.scrollTo = () => {};
       win.HTMLElement.prototype.scrollIntoView = function() {};
       win.fetch = server.fetch;
+      if (media) win.matchMedia = () => media;   // jsdom không có matchMedia: không truyền vào = điện thoại
     }
   });
 }
@@ -638,6 +639,55 @@ function helpers(dom) {
     h4.g('adminPin = "9999"'); h4.g('openStaff()'); await tick(40);
     check('bản cũ: màn theo dõi nhắc deploy lại', h4.$('staffNote').textContent.includes('Dán lại Code.gs'));
     d4.window.close();
+  }
+
+  // ================= Màn rộng: menu cố định bên trái =================
+  {
+    const s = makeServer();
+    const media = { matches: true, addEventListener(_, fn) { this.fire = fn; } };
+    const dm = makeDom({ server: s, media }); const h = helpers(dm);
+    await tick(60);
+    const side = () => [...h.$('side').querySelectorAll('.menu-item')];
+    const item = (t) => side().find(b => b.querySelector('b').textContent === t);
+    const current = () => side().filter(b => b.getAttribute('aria-current')).map(b => b.querySelector('b').textContent).join();
+    check('màn rộng: menu nằm sẵn bên trái, đang ở Quét thùng', side().length >= 5 && current() === 'Quét thùng');
+    h.g('openMenu()');
+    check('màn rộng: không bật menu che màn hình', h.$('menu').hidden);
+    item('Thùng chưa lên kệ').click(); await tick(40);
+    check('màn rộng: bấm menu đổi màn, sáng đúng mục', !h.$('viewMissing').hidden && current() === 'Thùng chưa lên kệ');
+    h.$('missList').querySelector('.row').click();
+    check('màn rộng: mở thùng từ danh sách vẫn sáng mục đó', !h.$('viewBox').hidden && current() === 'Thùng chưa lên kệ');
+
+    const esc = (el) => (el || h.d.body).dispatchEvent(new h.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    esc(h.$('binInput'));
+    check('Esc trong ô kệ: lùi về danh sách', !h.$('viewMissing').hidden);
+    esc();
+    check('Esc ở danh sách: về quét thùng', !h.$('viewScan').hidden && current() === 'Quét thùng');
+
+    item('Mở quản trị').click();
+    esc(h.$('dlgInput'));
+    check('Esc: đóng hộp nhập PIN, không mở khoá', h.$('dlg').hidden && !h.g('adminPin'));
+    item('Mở quản trị').click(); h.$('dlgInput').value = '9999'; h.dlgBtn('Mở khoá').click(); await tick();
+    check('màn rộng: mở khoá xong hiện mục quản trị bên trái', !!item('Theo dõi nhân viên') && h.$('menu').hidden);
+    item('Theo dõi nhân viên').click(); await tick(40);
+    check('màn rộng: màn theo dõi sáng đúng mục', current() === 'Theo dõi nhân viên');
+    item('Danh sách nhân viên').click(); h.$('empText').value = 'HUY';
+    esc(h.$('empText'));
+    check('Esc khi đang gõ danh sách: không mất chữ', !h.$('viewEmp').hidden && h.$('empText').value === 'HUY');
+    item('Khoá quản trị').click();
+    check('màn rộng: khoá quản trị thì mục quản trị biến mất', !item('Theo dõi nhân viên') && !h.$('viewScan').hidden);
+
+    h.typeBox('B7'); h.enterBox(); h.typeBin('123456'); h.binEnter(); await tick(60);
+    check('màn rộng: lên kệ như thường, số thùng còn lại bên trái tự giảm', s.current('IDAF261015B7').bin === 'S15123456'
+      && item('Thùng chưa lên kệ').textContent.includes('Còn 2 thùng'), item('Thùng chưa lên kệ').textContent);
+
+    media.matches = false; media.fire();
+    check('thu nhỏ cửa sổ: bỏ menu trái, nút ☰ dùng lại được', side().length === 0);
+    h.g('openMenu()');
+    check('thu nhỏ cửa sổ: menu bật lên', !h.$('menu').hidden);
+    media.matches = true; media.fire();
+    check('kéo rộng lại: tự đóng menu đang bật, hiện menu trái', h.$('menu').hidden && side().length > 0);
+    dm.window.close();
   }
 
   // ================= Khu L10 =================
