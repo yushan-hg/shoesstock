@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#334155">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Quản Trị Kho</title>
+  <link rel="stylesheet" href="../app.css?v=3e8525de">
+</head>
+<body data-page="admin">
+
+  <!-- ĐĂNG NHẬP -->
+  <div class="setup" id="login">
+    <form class="setup-in" id="loginForm">
+      <div class="brand">KHO · QUẢN TRỊ</div>
+      <h1>Trang quản trị</h1>
+      <label class="eyebrow" for="pinInput">Mã PIN Admin</label>
+      <input id="pinInput" class="setup-name" style="text-transform: none" type="password" autocomplete="current-password">
+      <div class="login-err" id="loginErr" role="alert" hidden></div>
+      <button class="cta" id="btnLogin" type="submit">Mở khoá</button>
+      <a class="setup-cancel" href="../" style="display: flex; align-items: center; justify-content: center; text-decoration: none">‹ Về trang lên kệ</a>
+    </form>
+  </div>
+
+  <div class="app" id="app" hidden>
+    <header class="hdr">
+      <div class="hdr-title">
+        <b>Quản trị kho</b>
+        <button class="sync" id="sync" data-s="loading" onclick="refreshAll()">
+          <span class="dot"></span><span id="syncText">Đang tải dữ liệu…</span>
+        </button>
+      </div>
+      <button class="icon-btn" onclick="window.location.href = '../'" aria-label="Về trang lên kệ" title="Về trang lên kệ">📦</button>
+      <button class="hdr-btn" onclick="lock()">🔒 Khoá</button>
+    </header>
+
+    <nav class="side anav" id="nav" aria-label="Menu quản trị"></nav>
+
+    <div class="hint warnbar" id="pinWarn" hidden>⚠️ Bạn đang dùng PIN mặc định, ai cũng đoán được. Xem cách đổi ở mục <a href="#file">File Excel</a>.</div>
+
+    <!-- TIẾN ĐỘ -->
+    <section id="pgProgress" hidden>
+      <div class="miss-head">
+        <div>
+          <div class="miss-title">Tiến độ đợt hàng</div>
+          <div class="miss-sub" id="missSub"></div>
+        </div>
+        <button class="copy-btn" id="btnShare" onclick="shareMissing()">📤 Gửi danh sách</button>
+      </div>
+      <div class="progress"><div class="progress-bar" id="progBar"></div></div>
+      <div class="tiles" id="tiles"></div>
+      <div id="missCheck"></div>
+      <div id="missList"></div>
+    </section>
+
+    <!-- THEO DÕI NHÂN VIÊN -->
+    <section id="viewStaff" hidden>
+      <button class="back" id="staffBack" onclick="window.location.hash = 'theo-doi'">‹ Tất cả nhân viên</button>
+      <div class="miss-head">
+        <div>
+          <div class="miss-title" id="staffTitle">Theo dõi nhân viên</div>
+          <div class="miss-sub" id="staffSub"></div>
+        </div>
+        <button class="copy-btn" id="btnReport" onclick="shareReport()">📤 Gửi báo cáo</button>
+      </div>
+      <div class="tabs">
+        <button class="tab" id="tabToday" onclick="pickStaffRange('today')">Hôm nay</button>
+        <button class="tab" id="tabBatch" onclick="pickStaffRange('batch')">Đợt hàng này</button>
+        <!-- Ô ngày trong suốt phủ lên nút: iPhone không hiện chữ gì khi chưa chọn ngày -->
+        <label class="tab tab-day" id="tabDayBox"><span id="tabDayText">Chọn ngày</span>
+          <input id="tabDay" type="date" aria-label="Chọn ngày" onclick="openDayPicker(this)" onchange="if (this.value) pickStaffRange('day', this.value)">
+        </label>
+      </div>
+      <div class="hint" id="staffNote" hidden></div>
+      <div id="staffList"></div>
+    </section>
+
+    <!-- DANH SÁCH NHÂN VIÊN -->
+    <section id="viewEmp" hidden>
+      <div class="miss-title">Danh sách nhân viên</div>
+      <div class="miss-sub">Mỗi dòng một tên. Nhân viên sẽ chọn tên trong danh sách này, không tự gõ nữa.</div>
+      <div id="empSuggest"></div>
+      <textarea id="empText" class="emp-text" style="margin-top: 10px" placeholder="HUY&#10;SƠN&#10;NV01" autocomplete="off" spellcheck="false" aria-label="Danh sách nhân viên" oninput="empDirty = true"></textarea>
+      <button class="cta" id="btnEmpSave" onclick="saveEmployees()">Lưu danh sách</button>
+      <div class="foot-note">Để trống rồi lưu thì nhân viên lại tự gõ tên như trước. Xoá tên khỏi danh sách không xoá nhật ký của người đó.</div>
+    </section>
+
+    <!-- FILE EXCEL -->
+    <section id="pgFile" hidden>
+      <div class="miss-title">File Excel</div>
+      <div class="file-cards">
+        <div class="file-card">
+          <h2>📥 Nạp file mới</h2>
+          <p id="fileNow"></p>
+          <p>Nạp file mới sẽ thay toàn bộ dữ liệu trên Sheet, kể cả vị trí kệ đã lưu. Nhật ký nhân viên vẫn giữ.</p>
+          <button class="cta" id="btnImport" onclick="$('fileInput').click()">Chọn file Excel</button>
+          <input type="file" id="fileInput" accept=".xlsx, .xls" hidden onchange="handleExcelUpload(event)">
+        </div>
+        <div class="file-card">
+          <h2>📤 Xuất file đã xong</h2>
+          <p id="exportInfo"></p>
+          <p>File xuất không có cột nhân viên và thời gian, đã kẻ viền, căn giữa, dòng cao 25.</p>
+          <button class="cta" id="btnExport" onclick="exportCompletedFile()">Tải file về máy</button>
+        </div>
+        <div class="file-card wide">
+          <h2>🔐 Đổi PIN Admin</h2>
+          <p>Mở Google Sheet → Tiện ích mở rộng → Apps Script → <b>⚙️ Project Settings</b> → <b>Script Properties</b> → thêm hoặc sửa dòng <b>ADMIN_PIN</b> rồi lưu. PIN mới có hiệu lực ngay, không cần deploy lại. Nên đặt từ 6 ký tự trở lên, có cả chữ và số.</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- HỘP THOẠI -->
+  <div class="overlay" id="dlg" hidden>
+    <div class="dlg">
+      <div class="dlg-icon" id="dlgIcon"></div>
+      <h2 id="dlgTitle"></h2>
+      <div class="dlg-body" id="dlgBody"></div>
+      <input class="dlg-input" id="dlgInput" hidden>
+      <div class="dlg-actions" id="dlgActions"></div>
+    </div>
+  </div>
+
+  <script src="../common.js?v=02fcba09"></script>
+  <script>
+    let pin = "";
+    let BOX_MAP = {};
+    let BOX_LIST = [];
+    let employees = [];
+    let importFileName = "";
+    let loading = false;
+    let lastLoadAt = 0;
+    let lastSyncText = "";
+
+    // ---------- ĐĂNG NHẬP ----------
+    // PIN chỉ giữ trong tab này: tải lại trang không phải nhập lại, đóng tab là khoá
+    const PIN_KEY = "WAREHOUSE_ADMIN_PIN";
+    const session = {
+      get() { try { return sessionStorage.getItem(PIN_KEY) || ""; } catch (e) { return ""; } },
+      set(v) { try { if (v) sessionStorage.setItem(PIN_KEY, v); else sessionStorage.removeItem(PIN_KEY); } catch (e) {} }
+    };
+
+    function login(value) {
+      if (!value) { loginError("Nhập mã PIN."); return; }
+      const btn = $("btnLogin");
+      btn.disabled = true;
+      btn.textContent = "Đang kiểm tra…";
+      $("loginErr").hidden = true;
+      callApi("verifyPin", { pin: value })
+        .then((res) => {
+          if (!res.success) { session.set(""); loginError("Mã PIN không đúng."); return; }
+          pin = value;
+          session.set(value);
+          $("pinInput").value = "";
+          $("login").hidden = true;
+          $("app").hidden = false;
+          $("pinWarn").hidden = pin !== "1234";
+          page = null;
+          route();
+          loadData();
+        })
+        .catch(() => loginError("Mất kết nối, chưa kiểm tra được PIN."))
+        .finally(() => { btn.disabled = false; btn.textContent = "Mở khoá"; });
+    }
+
+    function loginError(text) {
+      $("loginErr").textContent = text;
+      $("loginErr").hidden = false;
+      $("pinInput").focus();
+      $("pinInput").select();
+    }
+
+    function lock(message) {
+      pin = "";
+      session.set("");
+      staff.seq++;            // số liệu đang tải dở về sau khi khoá thì bỏ
+      staff.data = null;
+      $("staffList").innerHTML = "";
+      closeDialog();
+      $("app").hidden = true;
+      $("login").hidden = false;
+      $("loginErr").hidden = true;
+      if (message) loginError(message);
+      else $("pinInput").focus();
+    }
+
+    // PIN vừa bị đổi ở nơi khác: khoá lại thay vì báo lỗi khó hiểu
+    function pinRejected(res) {
+      if (res.success || !/Sai mã PIN/.test(res.message || "")) return false;
+      lock("PIN đã được đổi, nhập lại PIN mới.");
+      return true;
+    }
+
+    // ---------- CHUYỂN MỤC ----------
+    // Mỗi mục có địa chỉ riêng (#theo-doi…) nên nút Back và dấu trang của trình duyệt dùng được
+    const PAGES = [
+      { id: "tien-do", view: "pgProgress", ic: "📋", short: "Tiến độ", long: "Tiến độ đợt hàng",
+        note: () => `Còn ${BOX_LIST.filter((b) => !b.bin).length} / ${BOX_LIST.length} thùng`, open: () => renderProgress() },
+      { id: "theo-doi", view: "viewStaff", ic: "📊", short: "Theo dõi", long: "Theo dõi nhân viên",
+        note: () => "Số thùng, số hộp, tốc độ", open: () => { staff.data = null; loadStaff(); } },
+      { id: "nhan-vien", view: "viewEmp", ic: "👥", short: "Nhân viên", long: "Danh sách nhân viên",
+        note: () => employees.length ? `${employees.length} người` : "Chưa có tên nào", open: () => openEmployees() },
+      { id: "file", view: "pgFile", ic: "📁", short: "File Excel", long: "Nạp / xuất file Excel",
+        note: () => importFileName || "Chưa có tên file", open: () => renderFile() }
+    ];
+    let page = null;
+
+    function route() {
+      if (!pin) return;
+      const parts = window.location.hash.slice(1).split("/");
+      const next = PAGES.find((p) => p.id === parts[0]) || PAGES[0];
+      let who = "";
+      try { who = decodeURIComponent(parts[1] || ""); } catch (e) {}
+      const entering = page !== next;
+      const whoChanged = staff.who !== who;
+      staff.who = who;
+      page = next;
+      PAGES.forEach((p) => { $(p.view).hidden = p !== next; });
+      renderNav();
+      if (entering) next.open();
+      else if (whoChanged) renderStaff();
+      if (entering || whoChanged) window.scrollTo(0, 0);
+    }
+
+    function renderNav() {
+      $("nav").innerHTML = PAGES.map((p) => `
+        <button class="menu-item" data-id="${p.id}"${p === page ? ` aria-current="page"` : ""}>
+          <span class="ic">${p.ic}</span>
+          <span class="tx"><b><span class="short">${p.short}</span><span class="long">${p.long}</span></b><small>${esc(p.note())}</small></span>
+        </button>`).join("") +
+        `<button class="menu-item worker-link"><span class="ic">📦</span><span class="tx"><b>Về trang lên kệ</b></span></button>`;
+      $("nav").querySelectorAll("[data-id]").forEach((el) => { el.onclick = () => { window.location.hash = el.dataset.id; }; });
+      $("nav").querySelector(".worker-link").onclick = () => { window.location.href = "../"; };
+    }
+
+    // ---------- DỮ LIỆU ----------
+    function loadData() {
+      if (!pin || loading || busy) return;
+      loading = true;
+      if (!lastLoadAt) setSync("loading", "Đang tải dữ liệu…");
+      callApi("load")
+        .then((res) => {
+          if (busy || !pin) return;
+          if (!res.success) throw new Error(res.message || "Lỗi tải dữ liệu");
+          BOX_MAP = groupBoxes(res.items);
+          BOX_LIST = Object.values(BOX_MAP);
+          employees = Array.isArray(res.employees) ? res.employees : [];
+          importFileName = res.fileName || "";
+          lastLoadAt = Date.now();
+          lastSyncText = `${res.items.length} dòng · cập nhật ${clock()}`;
+          setSync("ok", lastSyncText);
+          renderNav();
+          if (page.view !== "viewStaff") page.open();
+        })
+        .catch(() => { if (!busy) setSync("err", "Mất kết nối · chạm để thử lại"); })
+        .finally(() => { loading = false; });
+    }
+
+    function refreshAll() {
+      loadData();
+      if (!$("viewStaff").hidden) loadStaff();
+    }
+
+    function renderProgress() {
+      const data = missingSummary(BOX_LIST);
+      const total = BOX_LIST.length;
+      const done = total - data.missing.length;
+      const pct = total ? Math.round((done / total) * 100) : 0;
+      $("progBar").style.width = pct + "%";
+      $("missSub").textContent = !lastLoadAt ? "Đang tải…" : importFileName ? `📄 ${importFileName}` : "File nạp trước đây chưa có tên";
+      $("tiles").innerHTML = `
+        <div class="tile"><b>${done}<small> / ${total}</small></b><span>đã lên kệ (${pct}%)</span></div>
+        <div class="tile"><b>${data.missing.length}</b><span>chưa lên kệ</span></div>
+        <div class="tile${data.check.length ? " warn" : ""}"><b>${data.check.length}</b><span>cần kiểm tra</span></div>`;
+      $("btnShare").hidden = !total;
+      renderMissingLists(data, total);
+    }
+
+    function shareMissing() {
+      shareText(missingReport(missingSummary(BOX_LIST), BOX_LIST.length, importFileName), $("btnShare"), "📤 Gửi danh sách");
+    }
+
+    function renderFile() {
+      const done = BOX_LIST.filter((b) => b.bin).length;
+      $("fileNow").innerHTML = BOX_LIST.length
+        ? `Đang có: <b>${esc(importFileName || "file chưa có tên")}</b> · ${BOX_LIST.length} thùng, đã lên kệ ${done}`
+        : "Sheet chưa có dữ liệu.";
+      $("exportInfo").innerHTML = importFileName ? `Tên file tải về: <b>${esc(exportFileName())}</b>` : "File tải về mang tên của Google Sheet.";
+    }
+
+    // ---------- THEO DÕI NHÂN VIÊN ----------
+    const OLD_SERVER_MSG = "Apps Script trên Google đang là bản cũ. Dán lại Code.gs rồi Deploy → Manage deployments → New version.";
+    const IDLE_MS = 30 * 60000;          // ngưng thao tác lâu hơn mức này thì không tính vào giờ làm
+    const TZ_MS = 8 * 3600000;           // ngày và giờ của kho theo giờ Đài Loan, không theo giờ của máy
+    const dayOf = (ms) => new Date(ms + TZ_MS).toISOString().slice(0, 10);
+    const dayStart = (day) => Date.parse(day + "T00:00:00Z") - TZ_MS;
+    const hhmm = (ms) => new Date(ms + TZ_MS).toISOString().slice(11, 16);
+    const ddmm = (day) => `${Number(day.slice(8, 10))}/${Number(day.slice(5, 7))}`;
+
+    const staff = { range: "today", day: "", who: "", data: null, seq: 0, error: "" };
+
+    function pickStaffRange(range, day) {
+      staff.range = range;
+      staff.day = day || "";
+      staff.data = null;
+      loadStaff();
+    }
+
+    // Máy tính chỉ mở lịch khi bấm đúng biểu tượng lịch, mà biểu tượng đang bị ẩn
+    function openDayPicker(inp) {
+      try { if (inp.showPicker) inp.showPicker(); } catch (e) {}
+    }
+
+    function loadStaff() {
+      if (!pin) return;
+      const seq = ++staff.seq;
+      const req = { pin: pin };
+      if (staff.range === "batch") req.range = "batch";
+      else {
+        req.from = dayStart(staff.range === "day" ? staff.day : dayOf(Date.now()));
+        if (staff.range === "day") req.to = req.from + 86400000;
+      }
+      staff.error = "";
+      renderStaff();
+      callApi("stats", req)
+        .then((res) => {
+          if (seq !== staff.seq) return;      // đã chọn khoảng khác trong lúc chờ
+          if (pinRejected(res)) return;
+          if (res.success) staff.data = res;
+          else staff.error = /Action không hợp lệ/.test(res.message || "") ? OLD_SERVER_MSG : (res.message || "Không lấy được số liệu");
+          renderStaff();
+        })
+        .catch(() => {
+          if (seq !== staff.seq) return;
+          staff.error = "Mất kết nối, chưa lấy được số liệu mới.";
+          renderStaff();
+        });
+    }
+
+    // rows: [giờ bấm, nhân viên, thùng, số hộp, kệ cũ, kệ mới], đã xếp theo giờ.
+    // Thùng tính cho người lên kệ đầu tiên (kệ cũ trống); chuyển kệ đếm riêng.
+    function staffSummary(data) {
+      const people = {};
+      const boxes = {};
+      data.rows.forEach(([at, who, box, qty, oldBin]) => {
+        const p = people[who] = people[who] || { name: who, boxes: {}, moves: 0, times: [] };
+        p.times.push(at);
+        if (oldBin) p.moves++;
+        else { p.boxes[box] = qty; boxes[box] = qty; }
+      });
+      const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+      const list = Object.values(people).map((p) => {
+        let active = 0, done = 0;
+        for (let i = 1; i < p.times.length; i++) {
+          const gap = p.times[i] - p.times[i - 1];
+          if (gap <= IDLE_MS) { active += gap; done++; }
+        }
+        return {
+          name: p.name, boxes: Object.keys(p.boxes).length, qty: sum(p.boxes), moves: p.moves,
+          first: p.times[0], last: p.times[p.times.length - 1],
+          // Dưới 10 phút làm liên tục thì chưa đủ để nói về tốc độ
+          rate: active >= 600000 ? Math.round(done / (active / 3600000)) : null
+        };
+      });
+      list.sort((a, b) => b.boxes - a.boxes || b.qty - a.qty || a.name.localeCompare(b.name, "vi"));
+      return { list: list, boxes: Object.keys(boxes).length, qty: sum(boxes) };
+    }
+
+    const rangeLabel = () => staff.range === "batch" ? "Đợt hàng này"
+      : staff.range === "day" ? `Ngày ${ddmm(staff.day)}` : `Hôm nay ${ddmm(dayOf(Date.now()))}`;
+
+    // Trong ngày đang xem chỉ cần giờ; đợt hàng kéo nhiều ngày thì kèm ngày
+    const when = (ms) => (staff.range === "batch" ? `${hhmm(ms)} ${ddmm(dayOf(ms))}` : hhmm(ms));
+
+    function ago(ms, now) {
+      const min = Math.floor((now - ms) / 60000);
+      if (min < 1) return "vừa xong";
+      if (min < 60) return `${min} phút trước`;
+      if (min < 1440) return `${Math.floor(min / 60)} giờ trước`;
+      return `${Math.floor(min / 1440)} ngày trước`;
+    }
+
+    function renderStaff() {
+      const d = staff.data;
+      $("tabToday").classList.toggle("on", staff.range === "today");
+      $("tabBatch").classList.toggle("on", staff.range === "batch");
+      $("tabDayBox").classList.toggle("on", staff.range === "day");
+      $("tabDayText").textContent = staff.range === "day" ? `Ngày ${ddmm(staff.day)}` : "Chọn ngày";
+      $("tabDay").value = staff.day;
+      $("tabDay").max = dayOf(Date.now());
+      $("staffTitle").textContent = staff.who || "Theo dõi nhân viên";
+      $("staffBack").hidden = !staff.who;
+      $("btnReport").hidden = !d || !d.rows.length || !!staff.who;
+
+      const notes = [];
+      if (staff.error) notes.push("⚠️ " + staff.error);
+      if (d && !d.logStart) notes.push("Chưa có nhật ký. Số liệu bắt đầu có từ lần lên kệ tiếp theo.");
+      else if (d && d.logStart > d.from) notes.push(`Nhật ký bắt đầu ghi từ ${hhmm(d.logStart)} ngày ${ddmm(dayOf(d.logStart))}, trước đó không có số liệu.`);
+      if (d && d.truncated) notes.push("Nhật ký quá dài, chỉ tính được phần gần đây nhất.");
+      $("staffNote").hidden = !notes.length;
+      $("staffNote").textContent = notes.join(" ");
+
+      if (!d) {
+        $("staffSub").textContent = staff.error ? rangeLabel() : "Đang tải số liệu…";
+        $("staffList").innerHTML = "";
+        return;
+      }
+      if (staff.who) renderStaffLog(d);
+      else renderStaffList(d);
+    }
+
+    function renderStaffList(d) {
+      const s = staffSummary(d);
+      $("staffSub").textContent = `${rangeLabel()} · ${s.boxes} thùng · ${s.qty} hộp · cập nhật ${hhmm(d.now)}`;
+      $("staffList").innerHTML = s.list.length
+        ? s.list.map((p) => `
+          <button class="staff-card" data-n="${esc(p.name)}">
+            <span class="staff-top">
+              <span class="staff-name">${esc(p.name || "(không tên)")}</span>
+              <span class="staff-last">${staff.range === "day" ? `${hhmm(p.first)} – ${hhmm(p.last)}` : ago(p.last, d.now)} ›</span>
+            </span>
+            <span class="staff-nums">
+              <span><b>${p.boxes}</b>thùng</span><span><b>${p.qty}</b>hộp</span>
+              <span><b>${p.rate === null ? "—" : p.rate}</b>thùng/giờ</span><span><b>${p.moves}</b>chuyển kệ</span>
+            </span>
+          </button>`).join("") +
+          `<div class="foot-note">Thùng tính cho người lên kệ đầu tiên, dù sau đó có người chuyển kệ. Thùng/giờ gồm cả chuyển kệ và không tính quãng ngưng trên 30 phút; làm chưa đủ 10 phút thì để trống.</div>`
+        : `<div class="hint">Chưa có ai lên kệ trong khoảng này.</div>`;
+      $("staffList").querySelectorAll(".staff-card").forEach((el) => {
+        el.onclick = () => { window.location.hash = "theo-doi/" + encodeURIComponent(el.dataset.n); };
+      });
+    }
+
+    function renderStaffLog(d) {
+      const p = staffSummary(d).list.find((x) => x.name === staff.who);
+      $("staffSub").textContent = p
+        ? `${rangeLabel()} · ${p.boxes} thùng · ${p.qty} hộp · ${when(p.first)} – ${when(p.last)}`
+        : `${rangeLabel()} · không có lần lên kệ nào`;
+
+      // Lần chuyển kệ kế tiếp của cùng thùng, dù do ai làm
+      const next = Object.assign({}, d.laterMoves);
+      const html = [];
+      let newer = 0;
+      for (let i = d.rows.length - 1; i >= 0; i--) {
+        const [at, who, box, qty, oldBin, bin] = d.rows[i];
+        const after = next[box];
+        next[box] = [at, who, bin];
+        if (who !== staff.who) continue;
+        if (newer && newer - at > IDLE_MS) html.push(`<div class="log-gap">ngưng thao tác ${Math.round((newer - at) / 60000)} phút</div>`);
+        newer = at;
+        html.push(`
+          <div class="log-row">
+            <span class="log-time">${hhmm(at)}${staff.range === "batch" ? `<br>${ddmm(dayOf(at))}` : ""}</span>
+            <span class="log-main">${esc(box)}
+              <small>${qty} hộp${oldBin ? ` · chuyển từ ${esc(oldBin)}` : ""}</small>
+              ${after ? `<small class="warn">Sau đó ${esc(after[1])} chuyển sang ${esc(after[2])} lúc ${hhmm(after[0])} ${ddmm(dayOf(after[0]))}</small>` : ""}
+            </span>
+            <span class="log-bin">${esc(bin)}</span>
+          </div>`);
+      }
+      $("staffList").innerHTML = html.length ? `<div class="staff-log">${html.join("")}</div>` : "";
+    }
+
+    function reportText() {
+      const d = staff.data;
+      const s = staffSummary(d);
+      const lines = [`Báo cáo lên kệ · ${rangeLabel()} (lúc ${hhmm(d.now)})`];
+      if (staff.range === "batch" && d.fileName) lines.push(`File: ${d.fileName}`);
+      lines.push(`Tổng: ${s.boxes} thùng, ${s.qty} hộp`, "");
+      s.list.forEach((p) => lines.push(`${p.name}: ${p.boxes} thùng, ${p.qty} hộp` +
+        (p.rate === null ? "" : `, ${p.rate} thùng/giờ`) + (p.moves ? `, chuyển kệ ${p.moves}` : "") + ` (${when(p.first)} – ${when(p.last)})`));
+      return lines.join("\n");
+    }
+
+    function shareReport() {
+      if (staff.data) shareText(reportText(), $("btnReport"), "📤 Gửi báo cáo");
+    }
+
+    // ---------- DANH SÁCH NHÂN VIÊN ----------
+    const empNames = () => $("empText").value.split(/[\n,;]/).map(cleanName).filter(Boolean);
+
+    let empDirty = false;   // đang sửa dở: sang mục khác rồi quay lại vẫn còn
+
+    function openEmployees() {
+      if (!empDirty) $("empText").value = employees.join("\n");
+      renderEmpSuggest();
+    }
+
+    // Tên đang có trên Sheet mà chưa vào danh sách: chạm để thêm, khỏi gõ lại
+    function renderEmpSuggest() {
+      const have = empNames();
+      const names = [...new Set(BOX_LIST.map((b) => cleanName(b.operator)).filter((n) => n && !have.includes(n)))].sort();
+      $("empSuggest").innerHTML = names.length
+        ? `<div class="grp-head"><span>Đang có trên Sheet · chạm để thêm</span></div>
+           <div class="emp-grid">${names.map((n) => `<button class="emp-btn" data-n="${esc(n)}">+ ${esc(n)}</button>`).join("")}</div>`
+        : "";
+      $("empSuggest").querySelectorAll(".emp-btn").forEach((el) => {
+        el.onclick = () => { $("empText").value = empNames().concat(el.dataset.n).join("\n"); empDirty = true; renderEmpSuggest(); };
+      });
+    }
+
+    function saveEmployees() {
+      const btn = $("btnEmpSave");
+      btn.disabled = true;
+      btn.textContent = "Đang lưu…";
+      callApi("setEmployees", { pin: pin, names: empNames() })
+        .then((res) => {
+          if (pinRejected(res)) return;
+          if (!res.success) throw new Error(/Action không hợp lệ/.test(res.message || "") ? OLD_SERVER_MSG : (res.message || "Không lưu được"));
+          employees = res.employees;
+          empDirty = false;
+          openEmployees();
+          renderNav();
+          alertDlg("Đã lưu danh sách", employees.length
+            ? `${employees.length} nhân viên. Các máy đang mở app nhận danh sách mới trong khoảng 20 giây.`
+            : "Danh sách trống, nhân viên sẽ tự gõ tên.", "✅");
+        })
+        .catch((err) => alertDlg("Chưa lưu được danh sách", err.message, "❌"))
+        .finally(() => { btn.disabled = false; btn.textContent = "Lưu danh sách"; });
+    }
+
+    // ---------- NẠP / XUẤT FILE ----------
+    const EXCELJS_URL = "https://cdn.jsdelivr.net/npm/exceljs@4.3.0/dist/exceljs.min.js";
+
+    // Đang nạp hoặc xuất: khoá nút, và không tải lại dữ liệu khi Sheet đang được ghi dở
+    let busy = false;
+    function setBusy(text) {
+      busy = !!text;
+      $("btnImport").disabled = $("btnExport").disabled = busy;
+      if (text) setSync("loading", text);
+    }
+
+    function ensureExcelJS() {
+      if (window.ExcelJS) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        const fail = () => reject(new Error("Không tải được thư viện đọc Excel"));
+        const timer = setTimeout(fail, 20000);   // mạng chập chờn: không treo mãi
+        s.src = EXCELJS_URL;
+        s.onload = () => { clearTimeout(timer); resolve(); };
+        s.onerror = () => { clearTimeout(timer); fail(); };
+        document.head.appendChild(s);
+      });
+    }
+
+    // Nạp file Excel lưu trọn vẹn màu sắc vào Sheet
+    function handleExcelUpload(event) {
+      const file = event.target.files[0];
+      event.target.value = "";
+      if (!file) return;
+
+      const done = BOX_LIST.filter((b) => b.bin).length;
+      confirmDlg(
+        "Nạp file mới?",
+        `"${file.name}"\nToàn bộ dữ liệu và màu sắc cũ trên Sheet sẽ bị thay thế.` +
+          (done ? `\n\n⚠️ Đợt hiện tại đã lên kệ ${done}/${BOX_LIST.length} thùng. Nạp file mới là mất các vị trí kệ này, hãy xuất file trước nếu còn cần.` : ""),
+        "📥", "Nạp file",
+        function() {
+          setBusy("Đang đọc file Excel…");
+          ensureExcelJS()
+            .then(() => file.arrayBuffer())
+            .then(async (buffer) => {
+              const workbook = new ExcelJS.Workbook();
+              await workbook.xlsx.load(buffer);
+
+              const worksheet = workbook.worksheets[0];
+              const totalRows = worksheet.rowCount;
+              if (totalRows < 2) throw new Error("File Excel không có dữ liệu hàng!");
+
+              const rows = [];
+              const bgColors = [];
+              const fontColors = [];
+
+              for (let r = 2; r <= totalRows; r++) {
+                const row = worksheet.getRow(r);
+                const val1 = row.getCell(1).value !== null ? String(row.getCell(1).text || row.getCell(1).value).trim() : "";
+                const val2 = row.getCell(2).value !== null ? String(row.getCell(2).text || row.getCell(2).value).trim() : "";
+                const val3 = row.getCell(3).value !== null ? String(row.getCell(3).text || row.getCell(3).value).trim() : "";
+                const val4 = Number(cellText(row.getCell(4))) || 0;   // ô công thức thì lấy kết quả
+                const val5 = row.getCell(5).value !== null ? String(row.getCell(5).text || row.getCell(5).value).trim() : "";
+
+                if (!val1 && !val2 && !val3) continue;
+
+                rows.push([val1, val2, val3, val4, val5]);
+
+                const rowBgs = [];
+                const rowFonts = [];
+                for (let c = 1; c <= 5; c++) {
+                  const cell = row.getCell(c);
+
+                  let bg = "#ffffff";
+                  if (cell.fill) {
+                    if (cell.fill.fgColor && cell.fill.fgColor.argb) {
+                      const argb = String(cell.fill.fgColor.argb);
+                      bg = (argb.length === 8) ? ("#" + argb.substring(2)) : ("#" + argb);
+                    } else if (cell.fill.fgColor && cell.fill.fgColor.theme !== undefined) {
+                      const t = cell.fill.fgColor.theme;
+                      const tint = cell.fill.fgColor.tint || 0;
+                      if (t === 0 || tint < 0) {
+                        bg = "#000000";
+                      } else if (t === 1 && tint === 0) {
+                        bg = "#ffffff";
+                      } else {
+                        bg = "#333333";
+                      }
+                    }
+                  }
+                  rowBgs.push(bg);
+
+                  let fontColor = "#000000";
+                  if (cell.font && cell.font.color && cell.font.color.argb) {
+                    const argb = String(cell.font.color.argb);
+                    fontColor = (argb.length === 8) ? ("#" + argb.substring(2)) : ("#" + argb);
+                  }
+                  rowFonts.push(fontColor);
+                }
+                bgColors.push(rowBgs);
+                fontColors.push(rowFonts);
+              }
+
+              setBusy("Đang ghi lên Sheet…");
+              return callApi("import", { pin: pin, payload: { values: rows, bgColors: bgColors, fontColors: fontColors, fileName: file.name } });
+            })
+            .then((res) => {
+              setBusy("");
+              if (pinRejected(res)) return;
+              if (res.success) {
+                alertDlg("Đã nạp xong", `Đã nạp ${res.count} dòng dữ liệu, giữ nguyên định dạng và màu sắc.`, "🎉");
+                loadData();
+              } else {
+                setSync("err", "Nạp file thất bại");
+                alertDlg("Lỗi lưu dữ liệu", res.message, "❌");
+              }
+            })
+            .catch((err) => {
+              setBusy("");
+              setSync("err", "Nạp file thất bại");
+              alertDlg("Lỗi nạp file", err.message, "❌");
+            });
+        }
+      );
+    }
+
+    // Tên file xuất = đúng tên file đã nạp, đuôi .xlsx (server cũng đặt tên theo quy tắc này)
+    function exportFileName() {
+      return importFileName.replace(/\.(xlsx|xlsm|xls|csv)$/i, "") + ".xlsx";
+    }
+
+    function exportCompletedFile() {
+      setBusy("Đang tạo file Excel…");
+      callApi("exportFile", { pin: pin })
+        .then((res) => {
+          // Apps Script bản cũ chưa có exportFile: dùng link tải của Google như trước
+          if (!res.success && /Action không hợp lệ/.test(res.message || "")) return callApi("exportUrl", { pin: pin });
+          return res;
+        })
+        .then((res) => {
+          if (pinRejected(res)) return;
+          if (!res.success) {
+            alertDlg("Lỗi", res.message || "Không thể tạo file!", "❌");
+            return;
+          }
+          if (res.base64) {
+            const name = res.fileName || exportFileName();
+            setBusy("Đang chỉnh dòng/cột…");
+            // Không chỉnh được (VD không tải được thư viện Excel) thì vẫn tải file gốc
+            return formatExport(res.base64)
+              .then((buf) => downloadBytes(buf, name), () => downloadBytes(base64ToBytes(res.base64), name));
+          }
+          if (res.url) window.location.href = res.url;
+          else alertDlg("Lỗi", "Không thể tạo file!", "❌");
+        })
+        .then(() => { setBusy(""); if (pin) setSync("ok", lastSyncText); })
+        .catch((err) => {
+          setBusy("");
+          setSync("err", "Xuất file thất bại");
+          alertDlg("Lỗi xuất file", err.message, "❌");
+        });
+    }
+
+    // File xuất: bỏ cột nhân viên/thời gian, kẻ viền, dòng cao 25, cột rộng vừa dữ liệu, chữ căn giữa;
+    // màu và định dạng khác giữ nguyên
+    const EXPORT_ROW_HEIGHT = 25;
+    // Sheet dữ liệu: cột F = 人員 (nhân viên), G = 時間 (thời gian) — không đưa vào file xuất
+    const EXPORT_DROP_COLUMNS = [6, 7];
+    const THIN = { style: "thin", color: { argb: "FF000000" } };
+
+    async function formatExport(b64) {
+      await ensureExcelJS();
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(base64ToBytes(b64).buffer);
+      const dataSheet = wb.getWorksheet("工作表1") || wb.worksheets[0];
+      // Sheet Nhật ký (tên, giờ làm của nhân viên) không được lọt vào file xuất
+      wb.worksheets.filter((ws) => ws !== dataSheet).forEach((ws) => wb.removeWorksheet(ws.id));
+      EXPORT_DROP_COLUMNS.slice().sort((a, b) => b - a).forEach((col) => dataSheet.spliceColumns(col, 1));
+
+      wb.worksheets.forEach((ws) => {
+        // Vùng dữ liệu: tới cột cuối cùng có giá trị, để ô trống bên trong cũng được kẻ viền
+        let lastCol = 0;
+        ws.eachRow({ includeEmpty: false }, (row) => {
+          row.eachCell({ includeEmpty: false }, (cell, col) => { lastCol = Math.max(lastCol, col); });
+        });
+        const widths = [];
+        ws.eachRow({ includeEmpty: false }, (row) => {
+          row.height = EXPORT_ROW_HEIGHT;
+          for (let col = 1; col <= lastCol; col++) {
+            const cell = row.getCell(col);
+            // Căn giữa ngang + dọc (giữ các thiết lập khác như xuống dòng), kẻ viền 4 cạnh
+            cell.alignment = Object.assign({}, cell.alignment, { horizontal: "center", vertical: "middle" });
+            cell.border = { top: THIN, left: THIN, bottom: THIN, right: THIN };
+            widths[col] = Math.max(widths[col] || 0, textWidth(cellText(cell)));
+          }
+        });
+        widths.forEach((w, col) => { if (col) ws.getColumn(col).width = Math.min(Math.max(w + 2, 6), 60); });
+      });
+      return wb.xlsx.writeBuffer();
+    }
+
+    function cellText(cell) {
+      const isDate = (v) => Object.prototype.toString.call(v) === "[object Date]";
+      let v = cell.value;
+      if (v && typeof v === "object" && !isDate(v)) {
+        if (v.richText) return v.richText.map((t) => t.text).join("");
+        if ("result" in v) v = v.result;          // ô công thức: lấy kết quả
+        else if (v.text) return String(v.text);    // ô liên kết
+      }
+      if (v == null) return "";
+      if (isDate(v)) return "0000-00-00 00:00:00";
+      return String(v);
+    }
+
+    // Chữ Trung/Nhật/Hàn và ký tự toàn khổ chiếm gấp đôi chiều rộng
+    function textWidth(s) {
+      let w = 0;
+      for (const ch of String(s)) w += /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/.test(ch) ? 2 : 1;
+      return w;
+    }
+
+    function base64ToBytes(b64) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    }
+
+    function downloadBytes(bytes, name) {
+      const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+    // ---------- KHỞI ĐỘNG ----------
+    document.addEventListener("DOMContentLoaded", function() {
+      $("loginForm").addEventListener("submit", (e) => { e.preventDefault(); login($("pinInput").value.trim()); });
+      window.addEventListener("hashchange", route);
+      window.addEventListener("beforeunload", (e) => { if (busy || empDirty) { e.preventDefault(); e.returnValue = ""; } });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !escapeDialog() && pin && staff.who) window.location.hash = "theo-doi";
+      });
+      // Tự cập nhật mỗi phút khi đang mở; xem ngày cũ thì số liệu không đổi nên không tải lại
+      const refresh = () => {
+        if (!pin || document.visibilityState === "hidden") return;
+        loadData();
+        if (!$("viewStaff").hidden && staff.range !== "day") loadStaff();
+      };
+      setInterval(refresh, 60000);
+      document.addEventListener("visibilitychange", () => { if (Date.now() - lastLoadAt > 60000) refresh(); });
+
+      if (session.get()) login(session.get());
+      else $("pinInput").focus();
+    });
+  </script>
+</body>
+</html>

@@ -3,8 +3,11 @@
 Giao diện chạy trên **GitHub Pages**, dữ liệu vẫn lưu ở **Google Sheets** qua Apps Script (làm API).
 
 ```
-index.html            → giao diện, đưa lên GitHub Pages
+index.html            → trang lên kệ của nhân viên
+admin/index.html      → trang quản trị, địa chỉ …/admin (cần PIN Admin)
+common.js, app.css    → phần dùng chung của 2 trang
 apps-script/Code.gs   → dán vào Apps Script của Google Sheet (backend)
+tests/                → bài thử
 ```
 
 ## 1. Cập nhật Apps Script (backend)
@@ -26,13 +29,15 @@ apps-script/Code.gs   → dán vào Apps Script của Google Sheet (backend)
 
 ## 2. Gắn URL vào giao diện
 
-Mở `index.html`, tìm dòng:
+Mở `common.js`, tìm dòng:
 
 ```js
 const API_URL = "https://script.google.com/macros/s/DAN_DEPLOYMENT_ID_VAO_DAY/exec";
 ```
 
-thay bằng URL vừa copy.
+thay bằng URL vừa copy, rồi chạy `node tests/stamp.js`.
+
+> Mỗi lần sửa `common.js` hoặc `app.css` đều phải chạy `node tests/stamp.js`. Lệnh này đổi số phiên bản trong 2 trang, để máy đang mở không ghép trang mới với file cũ trong bộ nhớ đệm. Quên chạy thì `npm test` sẽ báo lỗi.
 
 ## 3. Đưa lên GitHub Pages
 
@@ -54,7 +59,7 @@ git push -u origin main
 
 ## Theo dõi nhân viên
 
-Menu ☰ → Mở quản trị (PIN):
+Ở trang quản trị `…/admin` (nhập PIN một lần, đóng tab là khoá):
 
 - **Danh sách nhân viên**: nhập mỗi dòng một tên. Có danh sách thì nhân viên chọn tên, không tự gõ. Danh sách trống thì tự gõ như cũ. Danh sách lưu ở Script Properties (`EMPLOYEES`).
 - **Theo dõi nhân viên**: số thùng, số hộp, thùng/giờ, số lần chuyển kệ, theo hôm nay / đợt hàng / ngày bất kỳ. Chạm vào tên để xem từng thùng.
